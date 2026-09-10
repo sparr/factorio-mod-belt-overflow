@@ -609,7 +609,7 @@ local function check_and_update_neighborhood(args)
       check_and_update_posd({pos={entity.position.x+posd.pos[1],entity.position.y+posd.pos[2]},d=posd.d},entity.surface,removal and entity or nil)
     end
   end
-  if removal then cleartermbelt(entity.position.x,entity.position.y) end
+  if removal then cleartermbelt(entity.surface.index,entity.position.x,entity.position.y) end
 end
 
 ---@param args params_entity_removal
@@ -630,6 +630,7 @@ end
 local function onRemoveEntity(event)
   onModifyEntity{entity=event.entity, removal=true}
 end
+
 
 ---Use find_entities_filtered across all chunks in all surfaces
 ---Thanks to KeyboardHack on irc.freenode.net #factorio for this function
@@ -734,6 +735,15 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, onRuntimeModSetti
 
 script.on_event(defines.events.on_built_entity, onPlaceEntity)
 script.on_event(defines.events.on_robot_built_entity, onPlaceEntity)
+
+-- a belt another mod put down, revived from a ghost or took away is as real as one a
+-- player built, and these are how a script says it has done so. There is no matching
+-- handler for script_raised_teleported because the engine will not teleport a belt, an
+-- underground, a splitter or a linked belt at all: a mod that wants one somewhere else
+-- has to destroy it and build it again, which these already hear.
+script.on_event(defines.events.script_raised_built, onPlaceEntity)
+script.on_event(defines.events.script_raised_revive, onPlaceEntity)
+script.on_event(defines.events.script_raised_destroy, onRemoveEntity)
 
 script.on_event(defines.events.on_player_rotated_entity, onPlaceEntity)
 

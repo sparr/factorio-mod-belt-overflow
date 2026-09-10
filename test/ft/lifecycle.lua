@@ -177,12 +177,6 @@ local WAYS_OUT = {
     name = "a script destroys it without saying so",
     take = function(gate) gate.destroy() end,
   },
-  {
-    name = "a script teleports it away",
-    take = function(gate)
-      assert.is_true(gate.teleport(world.at(0, 25)), "it would not be teleported")
-    end,
-  },
 }
 
 for _, way in ipairs(WAYS_OUT) do
@@ -201,3 +195,24 @@ for _, way in ipairs(WAYS_OUT) do
     end
   end)
 end
+
+describe("carrying a belt somewhere else", function()
+  it("cannot be done at all, so there is nothing for the mod to miss", function()
+    -- Worth writing down rather than assuming: the engine refuses to teleport anything a
+    -- belt connects to, whatever it is asked. A chest or an inserter moves happily. A mod
+    -- that wants a belt somewhere else has to destroy it and build it again, and both of
+    -- those the mod hears.
+    local chest = world.place("steel-chest", 6, 0, E)
+    assert.is_true(chest.teleport(world.at(6, 8)), "a chest would not move")
+    for _, made in ipairs({
+        { name = "transport-belt", dx = 0, dy = 0 },
+        { name = "underground-belt", dx = 1, dy = 0, extra = { type = "input" } },
+        { name = "splitter", dx = 3, dy = 0.5 },
+        { name = "linked-belt", dx = 5, dy = 0 },
+    }) do
+      local entity = world.place(made.name, made.dx, made.dy, E, made.extra)
+      assert.is_false(entity.teleport(world.at(made.dx, made.dy + 8)),
+        made.name .. " was teleported after all, so the mod needs to hear about it")
+    end
+  end)
+end)

@@ -748,6 +748,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.settings",
     "test.ft.junctions",
     "test.ft.circuits",
+    "test.ft.lifecycle",
   }, {
     load_luassert = true,
     game_speed = 100,

@@ -20,7 +20,7 @@ local util = require("util")
 ---fields at file scope to please the language server now fails outright: there is nothing
 ---to index yet. A class does the same job without running anything.
 ---@class BeltOverflowStorage
----@field terminal_belts Array2D<TerminalBelt> every belt that might be the start of an overflow
+---@field terminal_belts { [uint]: Array2D<TerminalBelt> } every belt that might be the start of an overflow, by surface index then position
 ---
 ---Nothing is assigned here on purpose. Writing to storage while control.lua is being read
 ---would either do nothing or replace the engine's own table with whatever it happens to
@@ -306,16 +306,27 @@ local function terminal_belt_lines(args)
   return {}
 end
 
-local function cleartermbelt(x,y)
+---Forget a terminal belt.
+---
+---Keyed by surface as well as position: every planet and every space platform has its own
+---tile at 0,0, and a belt on one of them is nothing to do with the belt on another.
+---@param surface_index uint
+---@param x number
+---@param y number
+local function cleartermbelt(surface_index,x,y)
   -- debug("clearing "..x..","..y)
-  if storage.terminal_belts[y] and storage.terminal_belts[y][x] then
-    if storage.terminal_belts[y][x].indicator then
+  local belts = storage.terminal_belts[surface_index]
+  if belts and belts[y] and belts[y][x] then
+    if belts[y][x].indicator then
       -- debug("and your little dog, too")
-      storage.terminal_belts[y][x].indicator.destroy()
+      belts[y][x].indicator.destroy()
     end
-    storage.terminal_belts[y][x] = nil
-    if next(storage.terminal_belts[y]) == nil then
-      storage.terminal_belts[y] = nil
+    belts[y][x] = nil
+    if next(belts[y]) == nil then
+      belts[y] = nil
+      if next(belts) == nil then
+        storage.terminal_belts[surface_index] = nil
+      end
     end
   end
 end
@@ -328,11 +339,12 @@ local line_caps = {curve_right={5,2},curve_left={2,5},straight={4,4},underground
 local function onTick(event)
   if event.tick%polling_cycles == polling_remainder then
 
-    for y,row in pairs(storage.terminal_belts) do
+    for surface_index,belts in pairs(storage.terminal_belts) do
+    for y,row in pairs(belts) do
       for x,terminal_belt in pairs(row) do
         -- -- debug(x..','..y)
         if not terminal_belt.entity or not terminal_belt.entity.valid then
-          cleartermbelt(x,y)
+          cleartermbelt(surface_index,x,y)
         else
           local entity = terminal_belt.entity
           local pos = entity.position
@@ -434,6 +446,7 @@ local function onTick(event)
         end
       end
     end
+    end -- for each surface
   end
 end
 
@@ -474,23 +487,26 @@ local function check_and_update_entity(args)
     local pos = entity.position
     t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
     if #t>0 then
-      if not storage.terminal_belts[pos.y] then storage.terminal_belts[pos.y] = {} end
-      if not storage.terminal_belts[pos.y][pos.x] then
-        storage.terminal_belts[pos.y][pos.x] = {
+      local surface_index = entity.surface.index
+      if not storage.terminal_belts[surface_index] then storage.terminal_belts[surface_index] = {} end
+      local belts = storage.terminal_belts[surface_index]
+      if not belts[pos.y] then belts[pos.y] = {} end
+      if not belts[pos.y][pos.x] then
+        belts[pos.y][pos.x] = {
           entity = entity,
           lines = t,
           indicator = create_indicator(entity),
         }
       else
-        storage.terminal_belts[pos.y][pos.x].entity = entity
-        storage.terminal_belts[pos.y][pos.x].lines = t
-        if not storage.terminal_belts[pos.y][pos.x].indicator then
-          storage.terminal_belts[pos.y][pos.x].indicator = create_indicator(entity)
+        belts[pos.y][pos.x].entity = entity
+        belts[pos.y][pos.x].lines = t
+        if not belts[pos.y][pos.x].indicator then
+          belts[pos.y][pos.x].indicator = create_indicator(entity)
         end
       end
-      -- debug(pos2s(pos)..' terminal '..entity.type..' '..lines2s(storage.terminal_belts[pos.y][pos.x].lines))
+      -- debug(pos2s(pos)..' terminal '..entity.type..' '..lines2s(belts[pos.y][pos.x].lines))
     else
-      cleartermbelt(pos.x,pos.y)
+      cleartermbelt(entity.surface.index,pos.x,pos.y)
       -- debug(pos2s(pos)..' non-terminal '..entity.type)
     end
   end
@@ -639,9 +655,11 @@ end
 local function refreshData()
   -- forget all previously found terminal belts
   if storage.terminal_belts then
-    for y,row in pairs(storage.terminal_belts) do
-      for x,belt in pairs(row) do
-        cleartermbelt(x,y)
+    for surface_index,belts in pairs(storage.terminal_belts) do
+      for y,row in pairs(belts) do
+        for x,_ in pairs(row) do
+          cleartermbelt(surface_index,x,y)
+        end
       end
     end
   end
@@ -652,7 +670,6 @@ local function refreshData()
     end
   end
   storage.terminal_belts={}
-  storage.terminal_belts = storage.terminal_belts
   -- find all terminal belts
   for _,type in pairs({"transport-belt","underground-belt","linked-belt","splitter"}) do
     for _,e in pairs((find_all_entities{type=type})--[=[@as BeltLikeEntity[]]=]) do
@@ -665,19 +682,23 @@ local function updateIndicators()
   if storage.terminal_belts then
     if settings.global['belt_overflow_draw_indicators'].value then
       -- add indicators to existing storage.terminal_belts without them
-      for y,row in pairs(storage.terminal_belts) do
-        for x,belt in pairs(row) do
-          if (belt.indicator and not belt.indicator.valid) or not belt.indicator then
-            belt.indicator = create_indicator(belt.entity)
+      for _,belts in pairs(storage.terminal_belts) do
+        for _,row in pairs(belts) do
+          for _,belt in pairs(row) do
+            if (belt.indicator and not belt.indicator.valid) or not belt.indicator then
+              belt.indicator = create_indicator(belt.entity)
+            end
           end
         end
       end
     else
       -- remove existing indicators
-      for y,row in pairs(storage.terminal_belts) do
-        for x,belt in pairs(row) do
-          if belt.indicator and belt.indicator.valid then belt.indicator.destroy() end
-          belt.indicator = nil
+      for _,belts in pairs(storage.terminal_belts) do
+        for _,row in pairs(belts) do
+          for _,belt in pairs(row) do
+            if belt.indicator and belt.indicator.valid then belt.indicator.destroy() end
+            belt.indicator = nil
+          end
         end
       end
     end
@@ -691,7 +712,10 @@ local function onInit()
 end
 
 local function onConfigurationChanged()
-  onInit()
+  -- read the world again rather than trusting what was stored, since an update may have
+  -- changed the shape of what is stored: this is where a save built by a version that
+  -- kept one belt per position, whatever surface it was on, is put right
+  refreshData()
   updateIndicators()
 end
 
@@ -738,6 +762,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.junctions",
     "test.ft.circuits",
     "test.ft.lifecycle",
+    "test.ft.surfaces",
   }, {
     load_luassert = true,
     game_speed = 100,

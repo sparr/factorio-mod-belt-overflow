@@ -1,5 +1,10 @@
 # Auditing a real save
 
+This is not part of the test suite and does not run with it. It takes minutes and a great
+deal of memory, and it is for when a question is worth asking of a real factory: while
+chasing something the suite cannot reach, or once more before a release. Anything it finds
+belongs back in `test/ft` as a small test, which is where a fix gets its proof.
+
 The suite in `test/ft` builds its own belts. This one takes somebody else's factory and asks one question of it: is every end of a transport line that is full of items overflowing?
 
 ```

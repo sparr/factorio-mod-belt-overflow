@@ -28,13 +28,30 @@ world.SETTLE = 90
 ---@return LuaSurface
 function world.surface() return game.surfaces[1] end
 
+---Somewhere else entirely, for the tests about telling one surface from another. Every
+---planet and every space platform has its own tile at the same coordinates, and a belt on
+---one has nothing to do with the belt on the other.
+---@return LuaSurface
+function world.elsewhere()
+  local surface = game.surfaces["bo-elsewhere"] or game.create_surface("bo-elsewhere")
+  surface.request_to_generate_chunks(world.ORIGIN, 3)
+  surface.force_generate_chunk_requests()
+  return surface
+end
+
 ---Clear the ground so one test cannot see another's belts.
 function world.clear()
-  local surface = world.surface()
-  for _, thing in pairs(surface.find_entities_filtered{
-      position = world.ORIGIN, radius = 40 }) do
-    if thing.valid and thing.type ~= "character" then thing.destroy() end
+  local surfaces = { world.surface() }
+  if game.surfaces["bo-elsewhere"] then
+    surfaces[#surfaces + 1] = game.surfaces["bo-elsewhere"]
   end
+  for _, surface in pairs(surfaces) do
+    for _, thing in pairs(surface.find_entities_filtered{
+        position = world.ORIGIN, radius = 40 }) do
+      if thing.valid and thing.type ~= "character" then thing.destroy() end
+    end
+  end
+  local surface = world.surface()
   -- and tell the mod, so its caches do not keep pointing at what has gone
   remote.call("belt-overflow", "refreshData")
 end
@@ -65,8 +82,11 @@ function world.place(name, dx, dy, direction, extra)
     force = "player",
     raise_built = true,
   }
-  for key, value in pairs(extra or {}) do args[key] = value end
-  local entity = world.surface().create_entity(args)
+  local surface = world.surface()
+  for key, value in pairs(extra or {}) do
+    if key == "surface" then surface = value else args[key] = value end
+  end
+  local entity = surface.create_entity(args)
   assert.is_not_nil(entity, ("could not place a %s at %d,%d"):format(name, dx, dy))
   return entity
 end

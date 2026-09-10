@@ -12,7 +12,6 @@ local util = require("util")
 ---For performing arithmetic on directions
 ---@alias DirectionInteger defines.direction|integer
 
----@alias CurveBelts Array2D<"right"|"left">
 
 ---What the mod keeps in the save.
 ---
@@ -22,7 +21,6 @@ local util = require("util")
 ---to index yet. A class does the same job without running anything.
 ---@class BeltOverflowStorage
 ---@field terminal_belts Array2D<TerminalBelt> every belt that might be the start of an overflow
----@field curve_belts CurveBelts every belt that is a corner
 ---
 ---Nothing is assigned here on purpose. Writing to storage while control.lua is being read
 ---would either do nothing or replace the engine's own table with whatever it happens to
@@ -288,19 +286,9 @@ local function terminal_belt_lines(args)
                 end
                 if belt_behind_target then break end
               end
-              if belt_behind_target then
-                -- target belt doesn't curve
-                if storage.curve_belts[target.position.y] and storage.curve_belts[target.position.y][target.position.x] then
-                  storage.curve_belts[target.position.y][target.position.x] = nil
-                  if next(storage.curve_belts[target.position.y]) == nil then
-                    storage.curve_belts[target.position.y] = nil
-                  end
-                end
-              else
-                turn = true
-                if not storage.curve_belts[target.position.y] then storage.curve_belts[target.position.y]={} end
-                storage.curve_belts[target.position.y][target.position.x] = ((target_direction-entity_direction+DIRECTIONS)%DIRECTIONS==E) and "right" or "left"
-              end
+              -- a target with nothing feeding it from behind curves to meet this belt,
+              -- rather than being side loaded, and a belt that curves is not a dead end
+              turn = not belt_behind_target
             end
             if not turn then
               result(check.lines)
@@ -350,9 +338,12 @@ local function onTick(event)
           local pos = entity.position
           local caps --[[@type LineCaps]]
           if entity.type=="transport-belt" then
-            if storage.curve_belts[pos.y] and storage.curve_belts[pos.y][pos.x]=="right" then
+            -- the engine knows whether a belt is drawn as a corner, and a corner holds
+            -- fewer items on the inside of the turn than a straight belt holds
+            local shape = entity.belt_shape
+            if shape=="right" then
               caps=line_caps.curve_right
-            elseif storage.curve_belts[pos.y] and storage.curve_belts[pos.y][pos.x]=="left" then
+            elseif shape=="left" then
               caps=line_caps.curve_left
             else
               caps=line_caps.straight
@@ -661,8 +652,6 @@ local function refreshData()
     end
   end
   storage.terminal_belts={}
-  storage.curve_belts={}
-  storage.curve_belts = storage.curve_belts
   storage.terminal_belts = storage.terminal_belts
   -- find all terminal belts
   for _,type in pairs({"transport-belt","underground-belt","linked-belt","splitter"}) do

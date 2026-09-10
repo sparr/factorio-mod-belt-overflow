@@ -93,6 +93,35 @@ describe("a belt that turns a corner", function()
   end)
 end)
 
+describe("a corner with one lane full", function()
+  it("overflows, though a straight belt of the same length would still have room",
+    function()
+      -- The inside of a turn holds two items where a straight belt holds four, so a belt
+      -- that is measured as if it were straight waits for a fourth item that can never
+      -- arrive, and the corner stays jammed for ever.
+      local feeder = world.place("transport-belt", 0, 0, E)
+      local corner = world.place("transport-belt", 1, 0, N)
+      world.refresh()
+      assert.are.equal("left", corner.belt_shape, "that is not a corner")
+      world.feed_line(feeder, 1)
+      after_ticks(world.FEED + world.SETTLE, function()
+        assert.is_true(world.loose_near(1, 0, 1.6) > 0,
+          "a corner packed as full as its inside goes held its items")
+      end)
+    end)
+
+  it("overflows when it is the outside of the turn that is full", function()
+    local feeder = world.place("transport-belt", 0, 0, E)
+    world.place("transport-belt", 1, 0, N)
+    world.refresh()
+    world.feed_line(feeder, 2)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose_near(1, 0, 1.6) > 0,
+        "a corner with its outside lane full held its items")
+    end)
+  end)
+end)
+
 describe("a belt loop", function()
   it("does not overflow, because nothing is ever stuck", function()
     -- a square of four belts feeding each other for ever

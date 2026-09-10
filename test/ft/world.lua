@@ -228,6 +228,19 @@ function world.belts()
     type = { "transport-belt", "underground-belt", "splitter", "linked-belt" } }
 end
 
+---Keep putting items on one lane of one entity, the way a belt that only ever carries
+---things on one side of itself does.
+---@param entity LuaEntity
+---@param line integer
+---@param item string?
+function world.feed_line(entity, line, item)
+  for n = 1, world.FEED, 4 do
+    after_ticks(n, function()
+      entity.get_transport_line(line).insert_at_back{ name = item or "iron-plate", count = 1 }
+    end)
+  end
+end
+
 ---Everything lying on the ground around the fixture.
 ---@param item string?
 ---@return integer

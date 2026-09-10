@@ -1,0 +1,10 @@
+{
+  "modPath": ".",
+  "mods": [
+    "bo-tests"
+  ],
+  "test": {
+    "game_speed": 100,
+    "default_timeout": 36000
+  }
+}

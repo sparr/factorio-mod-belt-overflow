@@ -6,5 +6,17 @@
   "homepage": "http://github.com/sparr/factorio-mod-belt-overflow",
   "contact": "sparr0@gmail.com",
   "description": "Causes full belts to overflow at the end.",
-  "factorio_version": "2.1"
+  "factorio_version": "2.1",
+  "package": {
+    "ignore": [
+      "test/**",
+      "node_modules/**",
+      "package.json",
+      "package-lock.json",
+      "factorio-test.json",
+      ".gitignore",
+      ".git/**",
+      "*.zip"
+    ]
+  }
 }

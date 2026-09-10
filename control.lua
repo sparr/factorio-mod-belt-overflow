@@ -733,3 +733,14 @@ script.on_event(defines.events.on_tick, onTick)
 remote.add_interface("belt-overflow",
                       {refreshData = refreshData}
                     )
+
+-- bo-tests is never published, so this can never fire on a player's machine -- which
+-- matters, because the fixtures build belts and drop items on the ground.
+if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
+  require("__factorio-test__/init")({
+    "test.ft.belts",
+  }, {
+    load_luassert = true,
+    game_speed = 100,
+  })
+end

@@ -1,0 +1,111 @@
+--- Plain belts: where a line of them ends, and where it does not.
+local world = require("test.ft.world")
+
+local E = defines.direction.east
+local W = defines.direction.west
+local N = defines.direction.north
+local S = defines.direction.south
+
+before_each(world.clear)
+after_each(world.clear)
+
+describe("a line of belts that ends in nothing", function()
+  local function dead_end()
+    local belts = {}
+    for n = 0, 3 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    world.refresh()
+    return belts
+  end
+
+  it("overflows once the last one is full", function()
+    local belts = dead_end()
+    world.feed(belts)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0, "nothing fell off a belt that goes nowhere")
+    end)
+  end)
+
+  it("keeps overflowing while it stays full", function()
+    local belts = dead_end()
+    world.feed(belts)
+    local first
+    after_ticks(world.FEED / 2, function() first = world.loose() end)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(first > 0, "it never started")
+      assert.is_true(world.loose() > first,
+        ("it stopped after %d items"):format(first))
+    end)
+  end)
+
+  it("puts what it drops beside the belt, not under it", function()
+    local belts = dead_end()
+    world.feed(belts)
+    after_ticks(world.FEED + world.SETTLE, function()
+      local last = belts[#belts].position
+      for _, thing in pairs(world.surface().find_entities_filtered{
+          type = "item-entity", position = world.ORIGIN, radius = 40 }) do
+        local dx = math.abs(thing.position.x - last.x)
+        local dy = math.abs(thing.position.y - last.y)
+        assert.is_true(dx < 3 and dy < 3,
+          ("something landed at %.2f,%.2f, a long way from the end of the belt")
+            :format(thing.position.x, thing.position.y))
+      end
+    end)
+  end)
+end)
+
+describe("a line of belts that leads somewhere", function()
+  it("does not overflow while the items have room ahead", function()
+    -- four belts east, then a long empty run for them to flow into
+    local belts = {}
+    for n = 0, 3 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    for n = 4, 15 do world.place("transport-belt", n, 0, E) end
+    world.refresh()
+    world.feed(belts)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.are.equal(0, world.loose(),
+        "items fell off a belt that had somewhere to go")
+    end)
+  end)
+
+  it("does not overflow where two belts meet head to tail", function()
+    world.place("transport-belt", 0, 0, E)
+    world.place("transport-belt", 1, 0, E)
+    world.refresh()
+    after_ticks(world.SETTLE, function()
+      assert.are.equal(0, world.loose())
+    end)
+  end)
+end)
+
+describe("a belt that turns a corner", function()
+  it("overflows at the end of the turn", function()
+    -- east, then north: the second belt is a corner
+    local belts = {
+      world.place("transport-belt", 0, 0, E),
+      world.place("transport-belt", 1, 0, N),
+    }
+    world.refresh()
+    world.feed(belts)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0, "a corner that goes nowhere did not overflow")
+    end)
+  end)
+end)
+
+describe("a belt loop", function()
+  it("does not overflow, because nothing is ever stuck", function()
+    -- a square of four belts feeding each other for ever
+    local belts = {
+      world.place("transport-belt", 0, 0, E),
+      world.place("transport-belt", 1, 0, S),
+      world.place("transport-belt", 1, 1, W),
+      world.place("transport-belt", 0, 1, N),
+    }
+    world.refresh()
+    world.feed(belts)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.are.equal(0, world.loose(), "a loop overflowed, but it is never blocked")
+    end)
+  end)
+end)

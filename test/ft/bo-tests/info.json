@@ -1,0 +1,15 @@
+{
+  "name": "bo-tests",
+  "version": "0.0.1",
+  "title": "Belt Overflow test gate",
+  "author": "Sparr",
+  "contact": "sparr0@gmail.com",
+  "homepage": "http://github.com/sparr/factorio-mod-belt-overflow/tree/master/test/ft/bo-tests",
+  "factorio_version": "2.1",
+  "description": "Its presence is what tells Belt Overflow to register its tests, so they can never run on a player's machine. It also unhides the vanilla loaders, which the tests need and the game otherwise keeps out of reach. Published with the mod's source on GitHub, but never to the mod portal.",
+  "dependencies": [
+    "base",
+    "belt-overflow",
+    "? space-age"
+  ]
+}

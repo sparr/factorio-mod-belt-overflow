@@ -12,28 +12,42 @@ local util = require("util")
 ---For performing arithmetic on directions
 ---@alias DirectionInteger defines.direction|integer
 
----@type {}
-global=global
-
----Cache of all belts that are "terminal", i.e. might be the start of an overflow
----@type Array2D<TerminalBelt>
-global.terminal_belts = global.terminal_belts
 ---@alias CurveBelts Array2D<"right"|"left">
----Cache of all belts that are corners
----@type CurveBelts
-global.curve_belts = global.curve_belts
+
+---What the mod keeps in the save.
+---
+---Described rather than assigned. 2.0 renamed the save table from global to storage and
+---stopped it existing while control.lua is being read, so the old trick of naming the
+---fields at file scope to please the language server now fails outright: there is nothing
+---to index yet. A class does the same job without running anything.
+---@class BeltOverflowStorage
+---@field terminal_belts Array2D<TerminalBelt> every belt that might be the start of an overflow
+---@field curve_belts CurveBelts every belt that is a corner
+---
+---Nothing is assigned here on purpose. Writing to storage while control.lua is being read
+---would either do nothing or replace the engine's own table with whatever it happens to
+---be at that moment, which is nothing at all.
 
 -- poll_frequency is checks per second, polling_cycles is ticks per check
-local polling_cycles = math.floor(60 / settings.global['belt_overflow_poll_frequency'].value)
-
+local polling_cycles
 -- use of math.random() during game loading was broken due to desyncs somewhere around 0.15.25
 -- local polling_remainder = math.random(polling_cycles)-1
-local polling_remainder = 23 % polling_cycles
+local polling_remainder
+
+---Work out how often to look at the belts, from the setting.
+---
+---Read again whenever the setting changes rather than only while control.lua is being
+---loaded, or a player who moves the slider sees nothing happen until they restart.
+local function refreshPolling()
+  polling_cycles = math.floor(60 / settings.global['belt_overflow_poll_frequency'].value)
+  polling_remainder = 23 % polling_cycles
+end
+refreshPolling()
 
 ---@param entity LuaEntity.UndergroundBelt
 ---@return boolean
 local function has_real_underground_neighbours(entity)
-  return entity and entity.valid and (entity.neighbours ~= nil) and entity.neighbours.type ~= 'entity-ghost'
+  return entity and entity.valid and (entity.underground_belt_neighbour ~= nil) and entity.underground_belt_neighbour.type ~= 'entity-ghost'
 end
 
 ---@param entity LuaEntity.LinkedBelt
@@ -52,6 +66,13 @@ end
 local defines_direction = defines.direction
 local N, E, S, W = defines_direction.north, defines_direction.east, defines_direction.south, defines_direction.west
 
+--- How many directions there are. Eight until 2.0, sixteen since, which turns every piece
+--- of arithmetic on a direction into a version question. Saying it in terms of the named
+--- directions rather than in numbers answers it once: turning something to face east is
+--- adding E whether E is two or four, and the thing opposite a direction is S away from it
+--- whether that is four or eight.
+local DIRECTIONS = table_size(defines_direction)
+
 ---Rotates a POSD around the origin by the given amount
 ---@param posd POSD
 ---@param rotation Rotation
@@ -59,15 +80,15 @@ local N, E, S, W = defines_direction.north, defines_direction.east, defines_dire
 local function rotate_posd(posd,rotation)
   local x,y,d = posd.pos[1],posd.pos[2],posd.d
   if     rotation == S then
-    d = (d + 4) % 8
+    d = (d + S) % DIRECTIONS
     x, y = -x, -y
   elseif rotation == E then
-    d = (d + 2) % 8
+    d = (d + E) % DIRECTIONS
     ---I don't know why the `y` here intermittently produces a no-unknown violation
     ---@diagnostic disable-next-line: no-unknown
     x, y = -y, x
   elseif rotation == W then
-    d = (d + 6) % 8
+    d = (d + W) % DIRECTIONS
     x, y = y, -x
   end
   return {pos={x, y}, d=d}
@@ -147,7 +168,7 @@ local function terminal_belt_lines(args)
   if entity == entity_to_ignore then return {} end
   if entity_type == "underground-belt" and
     entity.belt_to_ground_type == "input" then
-    if has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) and entity.neighbours ~= entity_to_ignore then
+    if has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) and entity.underground_belt_neighbour ~= entity_to_ignore then
       -- underground input can't be terminal if the output exists and isn't being removed
       return {}
     else
@@ -221,7 +242,7 @@ local function terminal_belt_lines(args)
         if entity.prototype.belt_speed > target.prototype.belt_speed then
           result(check_lines)
         -- nothing accepts connections from the front
-        elseif math.abs(target_direction - entity_direction)==4 then
+        elseif math.abs(target_direction - entity_direction)==S then
           result(check_lines)
         -- outputs don't accept connections from behind
         elseif ((target.type=="underground-belt" and target.belt_to_ground_type=="output")
@@ -246,7 +267,7 @@ local function terminal_belt_lines(args)
               local pxd, pyd =rotated.pos[1], rotated.pos[2]
               local bpd = {
                 {pos={target.position.x+tpxd,target.position.y+tpyd},dir=target_direction},
-                {pos={entity_position_x+pxd,entity_position_y+pyd},dir=(entity_direction+4)%8}
+                {pos={entity_position_x+pxd,entity_position_y+pyd},dir=(entity_direction+S)%DIRECTIONS}
               }
               for _,bpos in pairs(bpd) do
                 -- debug("checking for belt-behind at "..pos2s(bpos.pos).." dir="..bpos.dir)
@@ -269,16 +290,16 @@ local function terminal_belt_lines(args)
               end
               if belt_behind_target then
                 -- target belt doesn't curve
-                if global.curve_belts[target.position.y] and global.curve_belts[target.position.y][target.position.x] then
-                  global.curve_belts[target.position.y][target.position.x] = nil
-                  if next(global.curve_belts[target.position.y]) == nil then
-                    global.curve_belts[target.position.y] = nil
+                if storage.curve_belts[target.position.y] and storage.curve_belts[target.position.y][target.position.x] then
+                  storage.curve_belts[target.position.y][target.position.x] = nil
+                  if next(storage.curve_belts[target.position.y]) == nil then
+                    storage.curve_belts[target.position.y] = nil
                   end
                 end
               else
                 turn = true
-                if not global.curve_belts[target.position.y] then global.curve_belts[target.position.y]={} end
-                global.curve_belts[target.position.y][target.position.x] = ((target_direction-entity_direction+8)%8==2) and "right" or "left"
+                if not storage.curve_belts[target.position.y] then storage.curve_belts[target.position.y]={} end
+                storage.curve_belts[target.position.y][target.position.x] = ((target_direction-entity_direction+DIRECTIONS)%DIRECTIONS==E) and "right" or "left"
               end
             end
             if not turn then
@@ -299,14 +320,14 @@ end
 
 local function cleartermbelt(x,y)
   -- debug("clearing "..x..","..y)
-  if global.terminal_belts[y] and global.terminal_belts[y][x] then
-    if global.terminal_belts[y][x].indicator then
+  if storage.terminal_belts[y] and storage.terminal_belts[y][x] then
+    if storage.terminal_belts[y][x].indicator then
       -- debug("and your little dog, too")
-      global.terminal_belts[y][x].indicator.destroy()
+      storage.terminal_belts[y][x].indicator.destroy()
     end
-    global.terminal_belts[y][x] = nil
-    if next(global.terminal_belts[y]) == nil then
-      global.terminal_belts[y] = nil
+    storage.terminal_belts[y][x] = nil
+    if next(storage.terminal_belts[y]) == nil then
+      storage.terminal_belts[y] = nil
     end
   end
 end
@@ -318,7 +339,8 @@ local line_caps = {curve_right={5,2},curve_left={2,5},straight={4,4},underground
 ---@param event EventData.on_tick
 local function onTick(event)
   if event.tick%polling_cycles == polling_remainder then
-    for y,row in pairs(global.terminal_belts) do
+
+    for y,row in pairs(storage.terminal_belts) do
       for x,terminal_belt in pairs(row) do
         -- -- debug(x..','..y)
         if not terminal_belt.entity or not terminal_belt.entity.valid then
@@ -328,9 +350,9 @@ local function onTick(event)
           local pos = entity.position
           local caps --[[@type LineCaps]]
           if entity.type=="transport-belt" then
-            if global.curve_belts[pos.y] and global.curve_belts[pos.y][pos.x]=="right" then
+            if storage.curve_belts[pos.y] and storage.curve_belts[pos.y][pos.x]=="right" then
               caps=line_caps.curve_right
-            elseif global.curve_belts[pos.y] and global.curve_belts[pos.y][pos.x]=="left" then
+            elseif storage.curve_belts[pos.y] and storage.curve_belts[pos.y][pos.x]=="left" then
               caps=line_caps.curve_left
             else
               caps=line_caps.straight
@@ -394,7 +416,16 @@ local function onTick(event)
                 local spill_pos = {x + rpx, y + rpy}
                 local itemstack = {name=item_name, count=1}
                 -- if e.surface.find_entity("item-on-ground", spill_pos) then
-                  entity.surface.spill_item_stack(spill_pos, itemstack)
+                  -- 2.0 replaced the positional arguments with one table. allow_belts is
+                  -- named rather than left to its default because it is the whole point:
+                  -- an overflow landing on the belt beside it is the havoc this mod is
+                  -- for, not an accident to be tidied away.
+                  entity.surface.spill_item_stack{
+                    position = spill_pos,
+                    stack = itemstack,
+                    enable_looted = false,
+                    allow_belts = true,
+                  }
                 -- disabled this condition for performance reasons
                 -- else -- spill always skips the target spot, fill it first
                 --   e.surface.create_entity{name="item-on-ground",
@@ -422,7 +453,8 @@ local function create_indicator(entity)
   if settings.global['belt_overflow_draw_indicators'].value then
     local indicator_entity_name = "belt-overflow-indicator"
     if entity.type == "splitter" then
-      if (entity.direction%4)==0 then
+      -- north or south, so the splitter lies across the east-west axis
+      if (entity.direction%S)==0 then
         indicator_entity_name = indicator_entity_name .. "-wide"
       else
         indicator_entity_name = indicator_entity_name .. "-tall"
@@ -451,21 +483,21 @@ local function check_and_update_entity(args)
     local pos = entity.position
     t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
     if #t>0 then
-      if not global.terminal_belts[pos.y] then global.terminal_belts[pos.y] = {} end
-      if not global.terminal_belts[pos.y][pos.x] then
-        global.terminal_belts[pos.y][pos.x] = {
+      if not storage.terminal_belts[pos.y] then storage.terminal_belts[pos.y] = {} end
+      if not storage.terminal_belts[pos.y][pos.x] then
+        storage.terminal_belts[pos.y][pos.x] = {
           entity = entity,
           lines = t,
           indicator = create_indicator(entity),
         }
       else
-        global.terminal_belts[pos.y][pos.x].entity = entity
-        global.terminal_belts[pos.y][pos.x].lines = t
-        if not global.terminal_belts[pos.y][pos.x].indicator then
-          global.terminal_belts[pos.y][pos.x].indicator = create_indicator(entity)
+        storage.terminal_belts[pos.y][pos.x].entity = entity
+        storage.terminal_belts[pos.y][pos.x].lines = t
+        if not storage.terminal_belts[pos.y][pos.x].indicator then
+          storage.terminal_belts[pos.y][pos.x].indicator = create_indicator(entity)
         end
       end
-      -- debug(pos2s(pos)..' terminal '..entity.type..' '..lines2s(global.terminal_belts[pos.y][pos.x].lines))
+      -- debug(pos2s(pos)..' terminal '..entity.type..' '..lines2s(storage.terminal_belts[pos.y][pos.x].lines))
     else
       cleartermbelt(pos.x,pos.y)
       -- debug(pos2s(pos)..' non-terminal '..entity.type)
@@ -548,7 +580,7 @@ local function check_and_update_neighborhood(args)
       neighborhood = neighborhoods.output
     end
     if has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) then
-      check_and_update_entity{entity=entity.neighbours--[[@as LuaEntity.UndergroundBelt]],entity_to_ignore=removal and entity or nil}
+      check_and_update_entity{entity=entity.underground_belt_neighbour--[[@as LuaEntity.UndergroundBelt]],entity_to_ignore=removal and entity or nil}
     end
   elseif entity.type == "linked-belt" then
     if entity.linked_belt_type == "input" then
@@ -557,7 +589,7 @@ local function check_and_update_neighborhood(args)
       neighborhood = neighborhoods.output
     end
     if has_real_linked_neighbours(entity--[[@as LuaEntity.LinkedBelt]]) then
-      check_and_update_entity{entity=entity.neighbours--[[@as LuaEntity.LinkedBelt]],entity_to_ignore=removal and entity or nil}
+      check_and_update_entity{entity=entity.linked_belt_neighbour--[[@as LuaEntity.LinkedBelt]],entity_to_ignore=removal and entity or nil}
     end
   elseif entity.type == "splitter" then
     neighborhood = neighborhoods.splitter
@@ -615,8 +647,8 @@ end
 
 local function refreshData()
   -- forget all previously found terminal belts
-  if global.terminal_belts then
-    for y,row in pairs(global.terminal_belts) do
+  if storage.terminal_belts then
+    for y,row in pairs(storage.terminal_belts) do
       for x,belt in pairs(row) do
         cleartermbelt(x,y)
       end
@@ -628,10 +660,10 @@ local function refreshData()
       e.destroy()
     end
   end
-  global.terminal_belts={}
-  global.curve_belts={}
-  global.curve_belts = global.curve_belts
-  global.terminal_belts = global.terminal_belts
+  storage.terminal_belts={}
+  storage.curve_belts={}
+  storage.curve_belts = storage.curve_belts
+  storage.terminal_belts = storage.terminal_belts
   -- find all terminal belts
   for _,type in pairs({"transport-belt","underground-belt","linked-belt","splitter"}) do
     for _,e in pairs((find_all_entities{type=type})--[=[@as BeltLikeEntity[]]=]) do
@@ -641,10 +673,10 @@ local function refreshData()
 end
 
 local function updateIndicators()
-  if global.terminal_belts then
+  if storage.terminal_belts then
     if settings.global['belt_overflow_draw_indicators'].value then
-      -- add indicators to existing global.terminal_belts without them
-      for y,row in pairs(global.terminal_belts) do
+      -- add indicators to existing storage.terminal_belts without them
+      for y,row in pairs(storage.terminal_belts) do
         for x,belt in pairs(row) do
           if (belt.indicator and not belt.indicator.valid) or not belt.indicator then
             belt.indicator = create_indicator(belt.entity)
@@ -653,7 +685,7 @@ local function updateIndicators()
       end
     else
       -- remove existing indicators
-      for y,row in pairs(global.terminal_belts) do
+      for y,row in pairs(storage.terminal_belts) do
         for x,belt in pairs(row) do
           if belt.indicator and belt.indicator.valid then belt.indicator.destroy() end
           belt.indicator = nil
@@ -664,7 +696,7 @@ local function updateIndicators()
 end
 
 local function onInit()
-  if global.terminal_belts == nil then
+  if storage.terminal_belts == nil then
     refreshData()
   end
 end
@@ -677,6 +709,8 @@ end
 local function onRuntimeModSettingChanged(args)
   if args.setting == "belt_overflow_draw_indicators" then
     updateIndicators()
+  elseif args.setting == "belt_overflow_poll_frequency" then
+    refreshPolling()
   end
 end
 

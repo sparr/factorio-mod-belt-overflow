@@ -1,0 +1,11 @@
+{
+  "name": "bo-audit",
+  "version": "0.1.0",
+  "title": "Belt Overflow audit",
+  "author": "Sparr",
+  "contact": "sparr0@gmail.com",
+  "homepage": "http://github.com/sparr/factorio-mod-belt-overflow/tree/master/test/audit",
+  "factorio_version": "2.1",
+  "description": "Walks every belt in a save and reports whether the end of every transport line that is full of items is overflowing. Loaded alongside Belt Overflow against a real save rather than a fixture. Never published to the mod portal.",
+  "dependencies": ["base", "belt-overflow"]
+}

@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 2.1.1
+Date: 2026-09-10
+  Features:
+    - Added a test suite
+    - Added a way to check every belt in an existing save and report the ends of lines that are full but not overflowing
+  Info:
+    - A belt switched off by a circuit does not overflow yet, even though nothing on it can move
+---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 2026-09-10
   Features:

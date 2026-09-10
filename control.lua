@@ -743,6 +743,10 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.splitters",
     "test.ft.linked",
     "test.ft.loaders",
+    "test.ft.mixed",
+    "test.ft.ghosts",
+    "test.ft.settings",
+    "test.ft.junctions",
   }, {
     load_luassert = true,
     game_speed = 100,

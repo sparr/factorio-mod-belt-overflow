@@ -739,6 +739,9 @@ remote.add_interface("belt-overflow",
 if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
   require("__factorio-test__/init")({
     "test.ft.belts",
+    "test.ft.undergrounds",
+    "test.ft.splitters",
+    "test.ft.linked",
   }, {
     load_luassert = true,
     game_speed = 100,

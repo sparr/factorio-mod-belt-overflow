@@ -12,7 +12,6 @@
 ---@field quiet? integer how many readings in a row found nothing to do here
 ---@field defer? uint the tick before which nothing on this belt can have reached the end
 ---@field expect? { [integer]: uint } the id of the item each lane should find at its front
----@field metered? boolean whether anything downstream could set this belt's pace
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
 
@@ -166,8 +165,6 @@ end
 ---property of its own.
 ---@param args check_and_update_entity_param
 ---@return integer[] lines Indices of the terminal belt lines
----@return boolean metered whether anything downstream could be setting this belt's pace,
----which is to say whether it can be held up as well as stopped
 local function terminal_belt_lines(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
@@ -180,14 +177,14 @@ local function terminal_belt_lines(args)
       return NO_LINES
     end
     -- an entrance with nowhere to surface is a dead end, buried lanes and all
-    return {1, 2, 3, 4}, false
+    return {1, 2, 3, 4}
   end
   if entity_type == "linked-belt" and entity.linked_belt_type == "input" then
     local partner = entity.linked_belt_neighbour
     if partner and partner ~= entity_to_ignore and partner.type ~= "entity-ghost" then
       return NO_LINES
     end
-    return {1, 2}, false
+    return {1, 2}
   end
 
   local outputs = (entity.belt_neighbours or {}).outputs or {}
@@ -204,10 +201,10 @@ local function terminal_belt_lines(args)
     -- halves feed it, so two of them means both halves have somewhere to go. It is all or
     -- nothing because a splitter balances: whatever backs up on one side is shortly
     -- backing up on both.
-    if ways_out < 2 then return {5, 6, 7, 8}, #outputs > 0 end
+    if ways_out < 2 then return {5, 6, 7, 8} end
     return NO_LINES
   end
-  if ways_out == 0 then return {1, 2}, #outputs > 0 end
+  if ways_out == 0 then return {1, 2} end
   return NO_LINES
 end
 
@@ -442,7 +439,7 @@ local ITEM_SPACING = 0.25
 --- one item length every eight ticks, so looking at it three times in that while is two
 --- looks that cannot have anything new to say. Never less often than the player asked for.
 --- This is for the cost of looking and nothing else; whether a lane is stuck is settled by
---- the pair of looks a tick apart, not by how far apart the pairs are.
+--- how far apart the looks are, since that is also the window a lane is judged over.
 ---@param entity BeltLikeEntity
 ---@return integer
 local function poll_interval_of(entity)
@@ -450,17 +447,8 @@ local function poll_interval_of(entity)
   if interval == nil then
     local speed = belt_speed_of(entity)
     interval = math.floor(ITEM_SPACING / speed)
-    -- never more often than the player has asked for, and never so often that the two
-    -- looks that make up one reading run into each other
-    interval = math.max(interval, polling_cycles, 2)
-    -- and never a whole number of item lengths. A belt whose front item is looked at every
-    -- time it has moved on by exactly one item length looks like a belt standing still,
-    -- and the natural interval -- how long an item takes to move up one place -- is
-    -- precisely that. One tick less is not.
-    local along = (interval * speed) / ITEM_SPACING
-    if math.abs(along - math.floor(along + 0.5)) < 0.001 and interval > 2 then
-      interval = interval - 1
-    end
+    -- never more often than the player has asked for
+    interval = math.max(interval, polling_cycles, 1)
     poll_intervals[entity.name] = interval
   end
   return interval
@@ -856,20 +844,18 @@ local function check_and_update_entity(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
   if entity then
-    local t, metered = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
+    local t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
     local unit_number = entity.unit_number--[[@as uint]]
     if #t>0 then
       local record = storage.terminal_belts[unit_number]
       if record then
         record.entity = entity
         record.lines = t
-        record.metered = metered
         if not record.indicator then record.indicator = create_indicator(entity) end
       else
         storage.terminal_belts[unit_number] = {
           entity = entity,
           lines = t,
-          metered = metered,
           indicator = create_indicator(entity),
         }
       end

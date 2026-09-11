@@ -3,6 +3,7 @@
 
 ---@class TerminalBelt
 ---@field indicator? uint64 the id of the mark drawn over this belt, if any
+---@field edges? { [integer]: MapPosition } the hole in the world this lane last used
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
 
@@ -225,12 +226,46 @@ local function all_indicators()
   return rendering.get_all_objects("belt-overflow")
 end
 
---- How far to look for the edge of a platform, growing until something is found, so that a
---- belt in the middle of a crowded floor does not pay for a search of the whole surface
---- while one at the rim pays for four tiles' worth.
-local VOID_REACH = { 4, 12, 32 }
+--- How many lanes each kind of belt-like thing has.
+local LANES = {["transport-belt"]=2, ["underground-belt"]=4, ["linked-belt"]=2,
+               ["splitter"]=8}
 
----The nearest hole in the world to a spot, if there is one within reach.
+---Everything riding on this entity, across every lane it has.
+---
+---Asked of the whole entity rather than of the one lane an item came off, because where
+---spilling puts an item back is the engine's choice and it is quite happy to use the other
+---lane of the same belt. Reading one lane, that looks like the item having gone somewhere
+---else, and putting it back then makes a second one.
+---@param entity BeltLikeEntity
+---@return integer
+local function items_on(entity)
+  local total = 0
+  for line = 1, LANES[entity.type] or 2 do
+    total = total + entity.get_transport_line(line).get_item_count()
+  end
+  return total
+end
+
+---Take an item back off whichever of an entity's lanes has it.
+---@param entity BeltLikeEntity
+---@param itemstack ItemStackDefinition
+---@return integer how many came off
+local function take_back(entity, itemstack)
+  for line = 1, LANES[entity.type] or 2 do
+    local taken = entity.get_transport_line(line).remove_item(itemstack)
+    if taken > 0 then return taken end
+  end
+  return 0
+end
+
+--- How far to look for the edge of a platform before giving up on looking nearby. Most
+--- belts that need this are near a rim, so a small look answers most of them; the last
+--- resort is the whole surface, which on a platform is a bounded thing and nothing like
+--- asking the same of a planet. Whatever it finds is remembered, so a belt pays for the
+--- search once rather than on every poll it spends stuck.
+local VOID_REACH = { 8, 32 }
+
+---The nearest hole in the world to a spot.
 ---
 ---Asked of the tiles by what they collide with rather than by name, so that anything that
 ---is a hole counts, whatever a mod calls it.
@@ -239,10 +274,17 @@ local VOID_REACH = { 4, 12, 32 }
 ---@param limit integer? how far to look, or nil for as far as it takes
 ---@return MapPosition?
 local function nearest_void(surface, from, limit)
-  for _, radius in ipairs(VOID_REACH) do
-    if limit and radius > limit then radius = limit end
-    local tiles = surface.find_tiles_filtered{
-      position = { from[1], from[2] }, radius = radius, collision_mask = "empty_space" }
+  local tries = VOID_REACH
+  for index = 1, #tries + 1 do
+    ---@type LuaSurface.find_tiles_filtered_param
+    local param = { collision_mask = "empty_space" }
+    local radius = tries[index]
+    if radius == nil and limit then return nil end
+    if radius then
+      if limit and radius > limit then radius = limit end
+      param.position, param.radius = { from[1], from[2] }, radius
+    end
+    local tiles = surface.find_tiles_filtered(param)
     local best, nearest
     for i = 1, #tiles do
       local at = tiles[i].position
@@ -251,9 +293,31 @@ local function nearest_void(surface, from, limit)
       if nearest == nil or away < nearest then best, nearest = at, away end
     end
     if best then return { x = best.x + 0.5, y = best.y + 0.5 } end
-    if limit and radius >= limit then return nil end
+    if radius and limit and radius >= limit then return nil end
   end
   return nil
+end
+
+---The nearest hole, remembered between polls.
+---
+---A belt that has run out of floor stays run out of floor, and the edge it threw its last
+---item over is almost certainly where the next one goes. Checked rather than trusted: a
+---platform can be built out over what used to be a hole.
+---@param terminal_belt TerminalBelt
+---@param line integer
+---@param surface LuaSurface
+---@param from Vector
+---@return MapPosition?
+local function remembered_void(terminal_belt, line, surface, from)
+  terminal_belt.edges = terminal_belt.edges or {}
+  local known = terminal_belt.edges[line]
+  if known then
+    local tile = surface.get_tile(known.x, known.y)
+    if tile.valid and tile.collides_with("empty_space") then return known end
+  end
+  local found = nearest_void(surface, from, spill_reach)
+  terminal_belt.edges[line] = found
+  return found
 end
 
 ---Forget a terminal belt.
@@ -426,7 +490,7 @@ local function onTick(event)
                     -- ever without ever losing an item.
                     local returned = false
                     if not placed then
-                      local before = tl.get_item_count()
+                      local before = items_on(entity)
                       local made = entity.surface.spill_item_stack{
                         position = spill_pos,
                         stack = itemstack,
@@ -436,7 +500,7 @@ local function onTick(event)
                         max_radius = spill_reach,
                       }
                       if made[1] then terminal_belt.piles[line] = made[1] end
-                      returned = tl.get_item_count() > before
+                      returned = items_on(entity) > before
                       placed = #made > 0
                       if not placed and not returned then
                         -- a belt other than this one standing where it was aimed has taken
@@ -456,12 +520,13 @@ local function onTick(event)
                       -- then the edge. Over the side is where the rest of this platform's
                       -- overflow goes, so this can go the same way rather than back onto a
                       -- belt that is already stuck, which is how it stays stuck.
-                      local edge = nearest_void(entity.surface, spill_pos, spill_reach)
+                      local edge = remembered_void(terminal_belt, line,
+                        entity.surface, spill_pos)
                       if edge and returned then
                         -- it bounced back onto this belt a moment ago; take it off again,
                         -- and if it will not come off then leave it rather than making a
                         -- second one
-                        local again = tl.remove_item(itemstack)
+                        local again = take_back(entity, itemstack)
                         if again > 0 then itemstack.count = again else edge = nil end
                       end
                       if edge then

@@ -27,11 +27,12 @@ The rounds after the first are the point. In a working factory almost every line
 ## What it counts
 
 - **the end of a line** comes from the engine, not from the mod: `belt_neighbours` lists what a belt feeds, and underground and linked partners are asked about separately because that list leaves them out on purpose
-- **full** uses the mod's own lane thresholds, so it means what it means to the mod
+- **full** counts stacks against the mod's own lane thresholds, so it means what it means to the mod. Stacks rather than items: where belt stacking is researched a lane position carries several items, and counting items called every lane carrying one stack full
 - **moving** is the front item on each lane having shifted over the last stretch of the round, noted shortly before the reckoning rather than at the sweep, so that a belt still being emptied is told apart from one that has not shifted in a while
-- **overflowing** is something lying on the exact spot the mod would spill onto, worked out from the belt's direction and lane rather than by looking in a circle, which would pick up a neighbour's overflow
+- **overflowing** is something lying on the exact spot the mod would spill onto, rather than anything within a circle of the belt, which would pick up a neighbour's overflow. The spot comes from the engine, `get_line_item_position` on the lane, which is how the mod works it out too; it used to be a second copy of the arithmetic the mod applied by hand, and drifted the moment the mod stopped doing it that way
+- **over the side** counts as overflowing. On a space platform an overflow aimed at empty space is thrown clear and drifts away on purpose, so there is nothing on any ground to find. What the platform keeps is a list of everything that has gone overboard, and each entry carries where it is, how fast it is drifting and when it was made, which winds back to the spot it was thrown from
 
-The sweep happens at the moment of the change, not later, and everything spilled for the rest of the round counts. Sweeping later throws the evidence away: a line backs up, spills while it does so, and then sits there full with nothing more coming, and a sweep after that leaves a belt looking stuck and innocent when it has been spilling all along.
+The sweep happens once the factory has backed up, and only what is spilled over the short stretch after it counts, which is the same stretch the movement check covers. The worry with sweeping late is a line that spills while it backs up and then sits there full with nothing more coming, looking stuck and innocent. That belt does not exist: the mod empties a dead end that nothing refills, a stack at a time, until it is no longer full and drops out of the reckoning. A belt still full at the end is one something is still feeding, so it should be spilling now and not only earlier. Watching a short stretch also keeps an item that lands on a belt from riding out of sight before anyone looks.
 
 A full end that neither moved nor spilled anything is the thing worth looking at, and every one of them is printed with its position.
 

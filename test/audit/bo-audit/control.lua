@@ -27,12 +27,13 @@
 --- than something else's doing. Mining drills keep feeding the belts throughout, which is
 --- what keeps the lines under pressure.
 
---- Ticks to let the factory reach a steady state after each change. Everything spilled
---- over this whole stretch is what a belt is judged on.
+--- Ticks to let the factory reach a steady state after each change, and to back the lines
+--- up. Nothing is judged over this stretch; the ground is swept clean at the end of it.
 local SETTLE = 600
---- Ticks between noting where the front item on each lane sits and looking again, which is
---- how a belt that is still being emptied is told from one that is not.
-local WINDOW = 60
+--- Ticks watched after that. A belt is judged on what it spills over this stretch and on
+--- whether its front item moved over the same one, which is short on purpose: an item that
+--- lands on a belt rides away, and the less time it has the nearer it still is.
+local WINDOW = 120
 
 local ROUNDS = {
   { name = "as loaded" },
@@ -117,7 +118,11 @@ local function full_lanes(entity)
   for line = 1, LINES[entity.type] or 2 do
     local ok, tl = pcall(entity.get_transport_line, line)
     if ok and tl then
-      local count = tl.get_item_count()
+      -- Stacks, not items, the same as the mod: a lane holds so many positions, and
+      -- where belt stacking is researched each position carries a stack of several
+      -- items. Counting items here called every lane carrying one stack full, and then
+      -- reported the mod for not spilling from a belt that was three quarters empty.
+      local count = #tl
       counts[line] = count
       local cap = caps and caps[line]
       if cap and count >= cap then full = true end
@@ -160,27 +165,38 @@ end
 ---@param entity LuaEntity
 ---@param line integer
 ---@return MapPosition
+local N, E, S, W = defines.direction.north, defines.direction.east,
+                   defines.direction.south, defines.direction.west
+local AHEAD = { [N] = {0,-1}, [E] = {1,0}, [S] = {0,1}, [W] = {-1,0} }
+
+---How far from the spot a thing has to be before it is not at the spot. Used for every
+---question asked about the spill spot, so that what gets printed about a miss is what was
+---tested rather than a wider look that turns up a neighbour.
+local AT_SPOT = 0.4
+
+---Where the mod would put an item coming off this lane.
+---
+---Worked out the way the mod works it out, from the engine: position 0 on a transport line
+---is the point an item reaches just before it leaves, and get_line_item_position turns that
+---into somewhere on the map. This used to be a hand copy of the offsets the mod applied by
+---hand, which is two copies of one piece of arithmetic and drifted the moment the mod
+---stopped doing it that way.
 local function spill_spot(entity, line)
-  local dx, dy = 0, 0
+  local pos = entity.position
+  local ok, tl = pcall(entity.get_transport_line, line)
+  if not ok or not tl then return pos end
+  local ahead = AHEAD[entity.direction]
+  if not ahead then return pos end
+  local front = tl.get_line_item_position(0)
   local kind = entity.type
   if (kind == "underground-belt" and entity.belt_to_ground_type == "input")
       or (kind == "linked-belt" and entity.linked_belt_type == "input") then
-    dy = dy + 0.25
-    dx = dx + ((line % 2) == 0 and 0.65 or -0.65)
-  else
-    dy = dy - 1.05
-    if kind == "splitter" then
-      dx = dx + ((line == 5 or line == 6) and -0.5 or 0.5)
-    end
-    dx = dx + ((line % 2) == 0 and 0.23 or -0.23)
+    -- beside the way in rather than past it, the same as the mod
+    local sx = ahead[1] == 0 and (front.x > pos.x and 0.65 or -0.65) or 0
+    local sy = ahead[2] == 0 and (front.y > pos.y and 0.65 or -0.65) or 0
+    return { x = pos.x + sx - ahead[1] * 0.25, y = pos.y + sy - ahead[2] * 0.25 }
   end
-  local d = entity.direction
-  local rx, ry
-  if d == defines.direction.north then rx, ry = dx, dy
-  elseif d == defines.direction.east then rx, ry = -dy, dx
-  elseif d == defines.direction.south then rx, ry = -dx, -dy
-  else rx, ry = dy, -dx end
-  return { x = entity.position.x + rx, y = entity.position.y + ry }
+  return { x = front.x + ahead[1] * 0.55, y = front.y + ahead[2] * 0.55 }
 end
 
 ---Is anything lying where this belt would spill it? The ground was swept clean when this
@@ -204,7 +220,7 @@ local function nothing_would_take_it(entity, surface, counts)
   for line, count in pairs(counts) do
     if count > 0 then
       local spot = spill_spot(entity, line)
-      if surface.find_entities_filtered{ position = spot, radius = 0.4, limit = 1,
+      if surface.find_entities_filtered{ position = spot, radius = AT_SPOT, limit = 1,
           type = { "transport-belt", "underground-belt", "splitter", "linked-belt" } }[1] then
         return "a belt at the spot carries it away"
       end
@@ -219,7 +235,18 @@ local function nothing_would_take_it(entity, surface, counts)
   return "nothing there will take it"
 end
 
-local function overflowing(entity, surface, counts)
+---Is anything lying where this belt would spill it, or did it go over the side?
+---
+---On a space platform an overflow aimed at empty space is thrown clear and drifts away on
+---purpose, so there is nothing on any ground to find and looking for some says the belt did
+---nothing. What the platform keeps instead is a list of what has gone overboard, and each
+---entry winds back to the spot it was thrown from.
+---@param entity LuaEntity
+---@param surface LuaSurface
+---@param counts table
+---@param origins MapPosition[]? where things went over the side on this surface
+---@return boolean
+local function overflowing(entity, surface, counts, origins)
   for line, count in pairs(counts) do
     if count > 0 then
       local spot = spill_spot(entity, line)
@@ -227,7 +254,61 @@ local function overflowing(entity, surface, counts)
           type = "item-entity", position = spot, radius = 1.5 } > 0 then
         return true
       end
+      if thrown_from(origins, spot) then return true end
     end
+  end
+  return false
+end
+
+---Every platform in the game, since what goes over the side of one is not on any ground.
+---@return LuaSpacePlatform[]
+local function platforms()
+  local found = {}
+  for _, surface in pairs(game.surfaces) do
+    if surface.platform then found[#found + 1] = surface.platform end
+  end
+  return found
+end
+
+---Forget what has already gone overboard, so that what is there later went over since.
+local function clear_ejected()
+  for _, platform in pairs(platforms()) do platform.clear_ejected_items() end
+end
+
+---Where each item thrown over the side this round went over.
+---
+---An ejected item drifts, so where it is now is not where it left. It carries the tick it
+---was made and the distance it moves each tick, which is enough to wind it back to the spot
+---it was thrown from, and that spot is the one a belt aims at.
+---@return table<string, MapPosition[]> by surface name
+---@return integer how many items in all
+local function ejected_origins()
+  local by_surface, total = {}, 0
+  for _, platform in pairs(platforms()) do
+    local name = platform.surface.name
+    local list = by_surface[name] or {}
+    for _, item in pairs(platform.ejected_items) do
+      local age = game.tick - item.creation_tick
+      list[#list + 1] = {
+        x = item.position.x - (item.movement.x or item.movement[1] or 0) * age,
+        y = item.position.y - (item.movement.y or item.movement[2] or 0) * age,
+      }
+      total = total + 1
+    end
+    by_surface[name] = list
+  end
+  return by_surface, total
+end
+
+---Was something thrown over the side from this spot?
+---@param origins MapPosition[]?
+---@param spot MapPosition
+---@return boolean
+local function thrown_from(origins, spot)
+  if not origins then return false end
+  for _, origin in pairs(origins) do
+    local dx, dy = origin.x - spot.x, origin.y - spot.y
+    if (dx * dx) + (dy * dy) <= 4 then return true end
   end
   return false
 end
@@ -276,6 +357,7 @@ local function audit(round_name)
   local before = storage.heads or {}
   local totals, buckets, examples = {}, {}, {}
   local ends, ends_full, missed = 0, 0, 0
+  local overboard, thrown = ejected_origins()
 
   each_belt(function(entity, surface)
     local kind = entity.type
@@ -287,7 +369,7 @@ local function audit(round_name)
     ends_full = ends_full + 1
 
     local moved = anything_moved(entity, before)
-    local spilling = overflowing(entity, surface, counts)
+    local spilling = overflowing(entity, surface, counts, overboard[surface.name])
     local excuse, landed
     if not spilling then
       excuse, landed = nothing_would_take_it(entity, surface, counts)
@@ -315,18 +397,27 @@ local function audit(round_name)
         if count > 0 then
           local spot = spill_spot(entity, line)
           for _, thing in pairs(surface.find_entities_filtered{
-              position = spot, radius = 0.6 }) do
+              position = spot, radius = AT_SPOT }) do
             at_spot[#at_spot + 1] = thing.name
           end
           at_spot[#at_spot + 1] = "on " .. surface.get_tile(spot).name
         end
       end
+      -- what the engine says this hands over to, since a belt the mod does not think is
+      -- an end is a disagreement about that and not about spilling
+      local feeds = {}
+      for _, out in pairs((entity.belt_neighbours or {}).outputs or {}) do
+        feeds[#feeds + 1] = out.type
+      end
+      if kind == "underground-belt" and entity.underground_belt_neighbour then
+        feeds[#feeds + 1] = "its own far half"
+      end
       examples[#examples + 1] =
-        ("%s on %s at %.1f,%.1f dir=%d shape=%s lanes[%s] status=%s spill spot: %s")
+        ("%s on %s at %.1f,%.1f dir=%d shape=%s lanes[%s] status=%s feeds[%s] spill spot: %s")
           :format(kind, surface.name, entity.position.x, entity.position.y,
             entity.direction, kind == "transport-belt" and entity.belt_shape or "-",
             table.concat(shown, " "), tostring(entity.status),
-            table.concat(at_spot, ", "))
+            table.concat(feeds, ","), table.concat(at_spot, ", "))
     end
   end)
 
@@ -342,6 +433,7 @@ local function audit(round_name)
   say("belt-like entities: " .. table.concat(counted, ", "))
   say(("items spilled since the sweep %d ticks ago: %d")
     :format(game.tick - (storage.swept_at or game.tick), count_ground()))
+  say(("items thrown over the side of a platform in the same stretch: %d"):format(thrown))
   say(("ends of transport lines: %d, of them full: %d"):format(ends, ends_full))
   local names = {}
   for name in pairs(buckets) do names[#names + 1] = name end
@@ -490,12 +582,17 @@ script.on_event(defines.events.on_tick, function(event)
         say(("switched off %d %s"):format(stop(round.stop),
           table.concat(round.stop, " and ")))
       end
-      -- swept now rather than later, so that what a belt spills while it backs up is
-      -- still lying there to be counted
-      say(("swept %d items off the ground, watching for %d ticks")
-        :format(sweep(), SETTLE + WINDOW))
-      storage.swept_at = event.tick
     elseif age == starts + SETTLE then
+      -- Swept once the factory has backed up rather than while it was still backing up, so
+      -- that what is lying on the ground was spilled over the same stretch the movement
+      -- check covers, and an item that landed on a belt has not had a whole round to ride
+      -- out of sight. A belt that is still full at the reckoning is one something is still
+      -- feeding -- the mod empties a dead end that nothing refills -- so it should be
+      -- spilling during this stretch and not only during the one before it.
+      say(("swept %d items off the ground and cleared what had gone overboard, "
+        .. "watching for %d ticks"):format(sweep(), WINDOW))
+      clear_ejected()
+      storage.swept_at = event.tick
       say(("noted the front item on %d full lanes"):format(note_heads()))
     elseif age == starts + SETTLE + WINDOW then
       audit(round.name)

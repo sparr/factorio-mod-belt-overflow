@@ -7,17 +7,23 @@
 --- A jammed belt is a nuisance; an item that stops existing is a hole in the factory.
 ---
 --- Getting the game to refuse takes a little arranging. Spilling looks outward from the
---- spot it is given, so the fixture is an island: one tile of land with the belt on it and
---- water around it. The mod keeps its spilling within about a tile of where it aims, so
---- the water only has to reach a little further than that.
+--- spot it is given and keeps going, which in a factory is what you want: an item that
+--- cannot go down beside the belt should keep looking rather than jam the line. That makes
+--- "nowhere at all" hard to arrange, so these tests turn the reach setting down to a
+--- couple of tiles and put the belt on an island barely larger than that.
 local world = require("test.ft.world")
 
 local E = defines.direction.east
 --- A little further than the mod will look for somewhere to put something down.
 local LAKE = 3
 
-before_each(world.clear)
+before_each(function()
+  world.clear()
+  -- a couple of tiles rather than the whole map, so that a small lake is enough
+  settings.global["belt_overflow_spill_reach"] = { value = 2 }
+end)
 after_each(function()
+  settings.global["belt_overflow_spill_reach"] = { value = 0 }
   local tiles = {}
   for dx = -LAKE, LAKE do
     for dy = -LAKE, LAKE do

@@ -1,10 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
+  Features:
+    - Added a setting for how far an overflowing item may be carried to find somewhere it fits, which is as far as it takes unless you say otherwise
   Changes:
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - Overflowing items can be made to gather into a pile rather than scattering one by one, which fills the ground beside a belt up more slowly. Off unless you ask for it
-    - Overflowing items land beside the belt they came off, rather than being carried several tiles to wherever there happened to be room
   Bugfixes:
     - Fixed belts on one planet or platform being taken for the belts at the same coordinates on another, which left some dead ends never overflowing
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed

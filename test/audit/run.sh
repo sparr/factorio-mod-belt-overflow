@@ -51,10 +51,23 @@ INI
 # level-init.dat as plain strings, so they can be read without opening the save properly.
 # Anything else the save needs has to be dropped into the mods directory by hand; Factorio
 # will say so by name if it is missing.
-wants() {
-    unzip -p "$save" '*/level-init.dat' 2>/dev/null | head -c 4096 | strings -n 4 |
-        grep -qx "$1"
-}
+# Which of the mods that ship with the game a save wants. The names sit near the front of
+# level-init.dat as plain strings, so they can be read without opening the save properly.
+#
+# Read into a variable first rather than piped into grep: with pipefail set, grep -q
+# finishing early kills everything upstream of it with SIGPIPE, and the whole check then
+# reports failure however many names it found. That is worth knowing, because a Space Age
+# save quietly loading without Space Age looks like a save with one planet and no
+# platforms rather than like an error.
+#
+# The name is stored with its length in front of it, and a length that happens to be a tab
+# or a space comes out of `strings` stuck to the front of the name, so the front of each
+# line is trimmed before it is compared. "space-age" is nine characters, which is a tab.
+save_mods="$(unzip -p "$save" '*/level-init.dat' 2>/dev/null | head -c 4096 |
+    strings -n 4 | sed 's/^[^A-Za-z0-9]*//' || true)"
+
+wants() { grep -qx "$1" <<< "$save_mods"; }
+
 for mod in space-age quality elevated-rails; do
     if wants "$mod"; then space_age=yes; fi
 done

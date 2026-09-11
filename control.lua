@@ -324,6 +324,11 @@ local function cleartermbelt(surface_index,x,y)
   end
 end
 
+--- How far from the spot it is aimed at an overflowing item may come to rest. About one
+--- tile: far enough to step around whatever is standing on the spot itself, not far
+--- enough to wander off looking.
+local SPILL_REACH = 1.5
+
 ---@alias LineCaps (integer?)[]
 ---@type { [string]: LineCaps }
 local line_caps = {curve_right={5,2},curve_left={2,5},straight={4,4},underground={2,2,4,4},linked={2,2},splitter={nil,nil,nil,nil,2,2,2,2}}
@@ -481,6 +486,13 @@ local function onTick(event)
                         enable_looted = false,
                         allow_belts = true,
                         drop_full_stack = true,
+                        -- Kept close. Left to itself, spilling walks outward until it
+                        -- finds somewhere: an item aimed at water landed three and a half
+                        -- tiles away on dry land, and one aimed over the side of a
+                        -- platform came down eight tiles back inboard. What comes off a
+                        -- belt belongs beside that belt, and if there is nowhere beside it
+                        -- then there is nowhere, which is a thing this can now say.
+                        max_radius = SPILL_REACH,
                       }
                       if made[1] then terminal_belt.piles[line] = made[1] end
                       -- spilling makes an entity when the item lands on the ground and

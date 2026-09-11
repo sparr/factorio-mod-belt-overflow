@@ -6,16 +6,15 @@
 --- mod has already dropped there. An item that cannot be put down has to stay on the belt.
 --- A jammed belt is a nuisance; an item that stops existing is a hole in the factory.
 ---
---- Getting the game to refuse takes some arranging. Spilling looks outward from the spot
---- it is given and will happily walk an item several tiles to find somewhere, so the
---- fixture here is an island in a lake: one tile of land with the belt on it, and water
---- far enough in every direction that the search runs out before it finds anything.
+--- Getting the game to refuse takes a little arranging. Spilling looks outward from the
+--- spot it is given, so the fixture is an island: one tile of land with the belt on it and
+--- water around it. The mod keeps its spilling within about a tile of where it aims, so
+--- the water only has to reach a little further than that.
 local world = require("test.ft.world")
 
 local E = defines.direction.east
---- Far enough that spilling cannot reach dry land, and far enough inside the chunks the
---- test world has already made that none of it is newly generated ground.
-local LAKE = 24
+--- A little further than the mod will look for somewhere to put something down.
+local LAKE = 3
 
 before_each(world.clear)
 after_each(function()
@@ -58,7 +57,7 @@ describe("a belt on an island in a lake", function()
     island()
     local made = world.surface().spill_item_stack{
       position = world.at(1, 0), stack = { name = "iron-plate", count = 1 },
-      enable_looted = false, allow_belts = true }
+      enable_looted = false, allow_belts = true, max_radius = 1.5 }
     for _, thing in pairs(made) do thing.destroy() end
     assert.are.equal(0, #made,
       "something could be put down after all, so this fixture proves nothing")

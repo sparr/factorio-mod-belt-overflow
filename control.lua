@@ -11,8 +11,7 @@
 ---@field speed? number how far this belt carries an item in a tick
 ---@field quiet? integer how many readings in a row found nothing to do here
 ---@field defer? uint the tick before which nothing on this belt can have reached the end
----@field trusted? { [integer]: integer } how many times running a lane has been taken at
----its word about still being full
+---@field expect? { [integer]: uint } the id of the item each lane should find at its front
 ---@field metered? boolean whether anything downstream could set this belt's pace
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
@@ -467,12 +466,6 @@ local function poll_interval_of(entity)
   return interval
 end
 
---- How many times running a lane may be taken at its word when it says it is still full,
---- before somebody looks properly again. A full line is not always a stuck one -- a belt
---- feeding something that exactly keeps up is full and moving -- so the cheap answer is
---- trusted for a while and then checked.
-local TAKE_ON_TRUST = 3
-
 --- How long to leave a belt that keeps having nothing to say, at most. A belt found busy
 --- is looked at on its own beat; one found quiet is looked at half as often each time,
 --- until it is only glanced at once a second. Nothing is missed by it -- a belt that jams
@@ -534,7 +527,6 @@ local function onTick(event)
           -- sixteenth, three thirty-seconds and three sixteenths of a tile -- so a belt
           -- running flat out can never read as standing still, whatever the gap between
           -- readings is set to.
-          local comparing = step == 1
           --- whether this reading found anything worth doing
           local busy = false
           for i=1,#terminal_belt.lines do
@@ -553,74 +545,67 @@ local function onTick(event)
               source_line = math.min(line, LANES[source.type] or 2)
             end
             local tl = source.get_transport_line(source_line)
-            --- set when the cheap answer was taken instead of looking properly
-            local held_up_on_trust = false
             local item_name --[[@type string]]
             ---@type ItemStackDefinition
             local itemstack
-            -- Stacks, not items. A lane holds so many stacks and no more, and with belt
-            -- stacking researched a stack is several items, so counting items said a lane
-            -- was full when it was carrying one stack on an otherwise empty belt. Counting
-            -- them one to a stack, which is what a lane does without the research, gives
-            -- the same answer it always did.
-            -- Held up, rather than full. What matters about a lane at the end of a line
-            -- is whether what is at the front of it is getting on as fast as the belt can
-            -- carry it. A line position is in tiles, and between two looks a tick apart the
-            -- front item advances by the belt's own speed exactly -- measured on every
-            -- shape, including the two unequal lanes of a corner and the four tile run
-            -- under a pair of undergrounds. Less than that and something ahead is setting
-            -- the pace instead of the belt: nothing at all if it is blocked, a slower belt
-            -- if it is being metered. A jump backwards is the item having left, which is
-            -- the whole business working.
-            --
-            -- Waiting for the lane to fill instead meant a belt held four before it shed
-            -- anything, and meant knowing how much each shape holds -- five round the
-            -- outside of a corner, two round the inside, four times either once belt
-            -- stacking is researched. None of that needs knowing to see that something is
-            -- not getting on.
-            -- A lane that was held up a moment ago and is still full is still held up.
-            -- Asking whether it will take another item at its back costs a thirtieth of
-            -- asking where its front item is -- less even than counting what is on it --
-            -- and a belt that is being spilled from is asked this over and over. Taken on
-            -- trust a few times running and then looked at properly, because a full line
-            -- is not always a stuck one: a belt feeding something that exactly keeps up is
-            -- full and moving.
-            -- Only where nothing downstream could be setting the pace. A lane being
-            -- metered is full all the time and still moving, so full would say "held up"
-            -- on every reading and the mod would take an item each time instead of only
-            -- the surplus. Where there is nothing ahead at all, full does mean stuck.
-            --
-            -- And it has to have something on it. Whether a line will take another item at
-            -- its back is asked of the whole merged run, not of this belt, so it can say
-            -- "full" while the tile in front of us is empty -- which is how the first
-            -- version of this went looking for a front item that was not there.
-            terminal_belt.trusted = terminal_belt.trusted or {}
-            local trusted = terminal_belt.trusted[line] or 0
-            local carrying = tl.get_item_count()
-            if comparing and not terminal_belt.metered and carrying > 0
-                and trusted > 0 and trusted <= TAKE_ON_TRUST
-                and not tl.can_insert_at_back() then
-              terminal_belt.trusted[line] = trusted + 1
-              busy = true
-              held_up_on_trust = true
-            end
 
-            -- Asked how much is on the lane before asking where it is. Nearly half of all
-            -- watched lanes are empty at any moment, and counting costs a third of a
-            -- microsecond where the detailed contents cost several and, worse, allocate a
-            -- table for every lane which the garbage collector then has to take away.
-            local front = (not held_up_on_trust) and carrying > 0
-              and tl.get_detailed_contents()[1] or nil
+            -- What a lane is asked, once for every time the belt could have brought one
+            -- item length along: did anything leave, and if not, did the thing at the
+            -- front get as far as the belt could have carried it.
+            --
+            -- Every item on a belt carries an id of its own while it is there, and that id
+            -- does not change as it travels -- measured over a six belt run, one item kept
+            -- the same id from one belt to the next -- so it says plainly whether the thing
+            -- at the front is the thing that was there last time. That is what makes one
+            -- look enough. Two looks a tick apart were needed while this was a matter of
+            -- positions alone, because a position can repeat by coincidence when the gap
+            -- between looks is a whole number of item lengths, and a belt running flat out
+            -- then reads as one standing still. An id cannot do that.
+            --
+            -- Held up rather than full, still. Waiting for a lane to fill meant a belt held
+            -- four things before shedding anything, and meant knowing how much each shape
+            -- holds -- five round the outside of a corner, two round the inside, four times
+            -- either once belt stacking is researched. None of that needs knowing to see
+            -- that something is not getting on.
+            local carrying = tl.get_item_count()
+            local detailed = carrying > 0 and tl.get_detailed_contents() or nil
+            local front = detailed and detailed[1]
             local was = terminal_belt.heads[line]
-            terminal_belt.heads[line] = front and front.position or nil
-            local advance = (front and was) and (was - front.position) or nil
+            terminal_belt.expect = terminal_belt.expect or {}
+            local expected = terminal_belt.expect[line]
             local speed = terminal_belt.speed
             if source ~= entity then speed = belt_speed_of(source) end
-            if held_up_on_trust or (comparing and advance and advance >= 0
-                and advance < speed - NOT_MOVED) then
+
+            -- What the front of a lane says, once for every time the belt could have
+            -- brought one item length along.
+            --
+            -- Every item carries an id of its own while it is on a belt, and that id does
+            -- not change as it travels, so it tells you whether the thing at the front is
+            -- the thing that was there last time. If it is, nothing departed; and a belt
+            -- with nothing in its way sees its front item off within the time between
+            -- looks, so if that item was near enough the end to have gone and is still
+            -- here, something is holding it.
+            --
+            -- When the id has changed, the position says which way. An item that left
+            -- leaves the next one further back, so the front is further from the end than
+            -- it was. An item dropped in by an inserter lands nearer the end than the one
+            -- that was there. The first is the belt working; the second says nothing at
+            -- all, and must not be read as the belt working, or a dead end an inserter is
+            -- filling would never be found.
+            local held_up, arrived = false, false
+            if front and was and expected then
+              if front.unique_id == expected then
+                held_up = front.position <= (interval * speed) + NOT_MOVED
+              elseif front.position <= was then
+                arrived = true
+              end
+            end
+
+            --- what will be at the front once this reading has done whatever it does
+            local next_front = front
+            if held_up and not arrived then
               busy = true
-              terminal_belt.trusted[line] = held_up_on_trust
-                and terminal_belt.trusted[line] or 1
+              next_front = detailed[2]
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things
@@ -824,8 +809,13 @@ local function onTick(event)
 
               end
             end
+
+            -- what to look for next time: whatever will be at the front once this reading
+            -- has done what it is going to do
+            terminal_belt.heads[line] = next_front and next_front.position or nil
+            terminal_belt.expect[line] = next_front and next_front.unique_id or nil
           end
-          if comparing then
+          do
             if busy then
               terminal_belt.quiet = nil
               terminal_belt.defer = nil

@@ -108,6 +108,25 @@ local function rotate_pos(pos, rotation)
   return rotate_posd( {pos=pos, d=N}, rotation)
 end
 
+--- The tile in front of something facing each way. Written out rather than rotated,
+--- because rotating builds four tables to answer a question with two numbers in it, and
+--- this is asked once for every belt on the map.
+local AHEAD = {[N]={0,-1},[E]={1,0},[S]={0,1},[W]={-1,0}}
+
+--- How fast each kind of belt runs, remembered by name. A prototype lookup is not free and
+--- there are only ever a handful of answers.
+local belt_speeds = {}
+---@param entity LuaEntity
+---@return number
+local function belt_speed_of(entity)
+  local speed = belt_speeds[entity.name]
+  if speed == nil then
+    speed = entity.prototype.belt_speed
+    belt_speeds[entity.name] = speed
+  end
+  return speed
+end
+
 ---Takes non-ghost filter params and finds equivalent ghosts
 ---@param surface LuaSurface
 ---@param param LuaSurface.find_entities_filtered_param
@@ -224,21 +243,50 @@ local function terminal_belt_lines(args)
       end
     end
     -- following code originally copied from https://github.com/sparr/factorio-mod-belt-combinators
+    -- What this belt feeds, according to the engine, which has kept the answer all along.
+    -- Anything but a splitter feeds one thing at most: a belt hands over to whatever is in
+    -- front of it, and belt_neighbours leaves out the far end of an underground, which is
+    -- dealt with above. A splitter feeds two, and which is which depends on the side, so
+    -- that one is still looked up by position.
+    --
+    -- Something that will not take what this belt is carrying -- a belt nose to nose with
+    -- it, the closed end of an underground, the side of a splitter -- is not among them,
+    -- and reads here as nothing ahead, which is the same answer the old way arrived at
+    -- after finding it and working out that it would not do.
+    local fed = nil
+    if entity_type ~= "splitter" then
+      -- Only the kinds the mod knows, which is what the old lookup went looking for.
+      -- Ghosts are among the neighbours and are not belts: they have no belt speed and
+      -- nothing rides them. Loaders are among them too, and leaving them out is what
+      -- keeps a belt feeding a loader a dead end, which it is whenever the loader's chest
+      -- is full -- the mod has never watched loaders, and this is not the place to start.
+      for _,out in pairs(((entity.belt_neighbours or {}).outputs or {})) do
+        local kind = out.type
+        if kind == "transport-belt" or kind == "underground-belt"
+            or kind == "linked-belt" or kind == "splitter" then
+          fed = out
+          break
+        end
+      end
+    end
+
     for _,check in pairs(to_check) do
       -- debug("checking "..pos2s(check.pos))
-      local rotated = rotate_pos({0,-1},entity_direction)
-      local dx,dy = rotated.pos[1], rotated.pos[2]
-      ---@type Vector
-      local target_position = {check.pos[1]+dx,check.pos[2]+dy}
-      -- debug("tpos "..pos2s(tpos))
-      local target = find_belt_at(entity.surface, target_position, false)
+      local target = fed
+      if entity_type == "splitter" then
+        -- a splitter feeds two things and which is which depends on the side, so this one
+        -- is still asked of the map, and is the only one that needs the tile worked out
+        local ahead = AHEAD[entity_direction]
+        target = find_belt_at(entity.surface,
+          {check.pos[1]+ahead[1],check.pos[2]+ahead[2]}, false)
+      end
       -- debug("target "..serpent.line(target))
       if target ~= nil and target ~= entity_to_ignore then
         -- debug("target found " .. target.type)
         local check_lines = check.lines
         local target_direction = target.direction
         -- fast belts can overflow onto slow belts
-        if entity.prototype.belt_speed > target.prototype.belt_speed then
+        if belt_speed_of(entity) > belt_speed_of(target) then
           result(check_lines)
         -- nothing accepts connections from the front
         elseif math.abs(target_direction - entity_direction)==S then

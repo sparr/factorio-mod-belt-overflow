@@ -506,8 +506,9 @@ local function onTick(event)
                     -- is how a belt on a crowded space platform went round this loop for
                     -- ever without ever losing an item.
                     local returned = false
+                    local before_anywhere = items_on(entity)
                     if not placed then
-                      local before = items_on(entity)
+                      local before = before_anywhere
                       local made = entity.surface.spill_item_stack{
                         position = spill_pos,
                         stack = itemstack,

@@ -16,6 +16,7 @@ Version: 2.1.2
     - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
     - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
   Info:
+    - A belt that has buried itself in its own overflow still stops overflowing and stays full, on the ground; on a space platform what comes off now goes over the side instead
     - Much of how the mod works out where a belt ends, and where what comes off it lands, is now asked of the game rather than worked out from the map around each belt
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1

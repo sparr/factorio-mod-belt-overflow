@@ -9,6 +9,7 @@
 ---@field reaches? { [integer]: number } how far the last spill on each lane landed
 ---@field interval? integer how many ticks between looks at this belt
 ---@field speed? number how far this belt carries an item in a tick
+---@field quiet? integer how many readings in a row found nothing to do here
 ---@field metered? boolean whether anything downstream could set this belt's pace
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
@@ -463,6 +464,13 @@ local function poll_interval_of(entity)
   return interval
 end
 
+--- How long to leave a belt that keeps having nothing to say, at most. A belt found busy
+--- is looked at on its own beat; one found quiet is looked at half as often each time,
+--- until it is only glanced at once a second. Nothing is missed by it -- a belt that jams
+--- while nobody is looking is still jammed when somebody does -- and what it saves is the
+--- expensive part, which is asking where the front item is.
+local QUIET_CAP = 60
+
 --- How far a front item may drift between one look and the next and still count as standing
 --- still. The looks are a tick apart and the slowest belt moves an item a thirty-second of
 --- a tile in that time, so anything under this is the same item in the same place.
@@ -478,6 +486,11 @@ local function onTick(event)
         -- its name and its status first, only to find that out, cost more than everything
         -- else the mod does put together.
         local interval = terminal_belt.interval
+        if interval and terminal_belt.quiet then
+          -- twice as long for every reading that found nothing, up to the cap
+          interval = math.min(QUIET_CAP, interval * (2 ^ terminal_belt.quiet))
+          interval = math.floor(interval)
+        end
         if interval == nil and terminal_belt.entity and terminal_belt.entity.valid then
           interval = poll_interval_of(terminal_belt.entity)
           terminal_belt.interval = interval
@@ -506,6 +519,8 @@ local function onTick(event)
           -- running flat out can never read as standing still, whatever the gap between
           -- readings is set to.
           local comparing = step == 1
+          --- whether this reading found anything worth doing
+          local busy = false
           for i=1,#terminal_belt.lines do
             local line = terminal_belt.lines[i]
             -- Where this lane's items are being taken from. Usually this belt, but a belt
@@ -557,6 +572,7 @@ local function onTick(event)
             if source ~= entity then speed = belt_speed_of(source) end
             if comparing and advance and advance >= 0
                 and advance < speed - NOT_MOVED then
+              busy = true
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things
@@ -757,6 +773,13 @@ local function onTick(event)
                   end
 
               end
+            end
+          end
+          if comparing then
+            if busy then
+              terminal_belt.quiet = nil
+            else
+              terminal_belt.quiet = math.min(6, (terminal_belt.quiet or 0) + 1)
             end
           end
         end

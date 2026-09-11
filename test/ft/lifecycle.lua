@@ -129,6 +129,58 @@ for _, way in ipairs(WAYS_IN) do
   end)
 end
 
+describe("when the mod reads a map that has been running a while", function()
+  -- refreshData is how the mod meets a world it did not watch being built: a save it has
+  -- just been added to, a settings change, an update. That world has been ticking, and what
+  -- the engine will say about a belt that has been standing there a while is not always
+  -- what it says about one put down a moment ago. Every other fixture here is looked at in
+  -- the same tick it is built, so nothing else would notice the difference.
+  local SETTLED = 300
+  for _, fixture in ipairs(FIXTURES) do
+    it(("%s overflows"):format(fixture.name), function()
+      conjure(fixture)
+      after_ticks(SETTLED, function()
+        world.refresh()
+        assert.is_true(#world.belts() > 0, "nothing was built at all")
+      end)
+      -- spelled out rather than handed to world.feed, so that every one of these is
+      -- counted from the start of the test: what after_ticks means inside another
+      -- after_ticks is not worth leaning on
+      for n = SETTLED + 1, SETTLED + world.FEED, 4 do
+        after_ticks(n, function() world.fill(world.belts()) end)
+      end
+      after_ticks(SETTLED + world.FEED + world.SETTLE, function()
+        assert.is_true(world.loose() > 0,
+          "the mod did not find the end of a belt that had been standing a while")
+      end)
+    end)
+  end
+
+  it("spills at the end of a long run rather than along it", function()
+    -- The other tests here ask whether anything came off at all, which a mod that spilled
+    -- from every belt on the map would satisfy handsomely. This one asks where: a
+    -- saturated run is stuck only at its far end, and the fifteen belts behind that one
+    -- have somewhere to put what they are carrying, namely the belt in front.
+    local run = {}
+    for n = 0, 15 do
+      run[#run + 1] = world.surface().create_entity{
+        name = "transport-belt", position = world.at(n, 0),
+        direction = E, force = "player" }
+    end
+    after_ticks(SETTLED, function() world.refresh() end)
+    for n = SETTLED + 1, SETTLED + world.FEED, 4 do
+      after_ticks(n, function() world.fill(run) end)
+    end
+    after_ticks(SETTLED + world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose_near(15, 0, 3) > 0, "the end of the run did not overflow")
+      for _, along in ipairs({ 0, 4, 8 }) do
+        assert.are.equal(0, world.loose_near(along, 0, 1.2),
+          ("something came off the belt %d tiles from the end of the run"):format(15 - along))
+      end
+    end)
+  end)
+end)
+
 --- A line with somewhere to go, and one thing standing between it and the long run ahead.
 --- Take that thing away and the belt behind it is the end of the line.
 ---@param ahead string

@@ -13,13 +13,26 @@ The mod works in two halves, and every gap belongs to one of them:
 
 A gap is either *the registry not hearing about a change*, or *the reading being late*.
 
-**"Until the map is read again" is not a reassurance.** The whole map is read on two
-occasions only: when the mod is added to a save, and when the mod set or a mod version
-changes. There is no periodic rescan. A player who installs this mod and then leaves their
-mods alone will never get another one. So every gap below that ends in "waits for the map to
-be read again" means, for most saves, *waits for ever* -- and what saves it in practice is
-the other half of the sentence, that building or removing anything near the belt puts it
-right. A belt in the middle of a factory nobody touches again does not get that either.
+**"Until the map is read again" is not much of a reassurance.** The whole map is read when
+the mod is added to a save, when the mod set or a mod version changes, and whenever somebody
+asks for it:
+
+```
+/c remote.call("belt-overflow", "refreshData")
+```
+
+There is no periodic rescan. A player who installs this mod and then leaves their mods alone
+gets another one only by typing that, which also turns their achievements off, and which
+they have no reason to know about unless something has visibly gone wrong. So every gap
+below that ends in "waits for the map to be read again" means, for most saves, *waits until
+somebody notices and asks* -- and what saves it in practice is the other half of the
+sentence, that building or removing anything near the belt puts it right. A belt in the
+middle of a factory nobody touches again gets neither.
+
+The interface is also how another mod that does something the events do not describe -- a
+script that builds belts silently, or wires one to a circuit -- can put this mod straight
+afterwards. That is worth saying in the mod's description, since nothing else will tell
+them.
 
 ## Delays, by design
 

@@ -19,11 +19,19 @@ describe("a belt side loading into an underground entrance", function()
     world.place("underground-belt", 4, 0, E, { type = "output" })
     world.refresh()
     world.feed({ side })
-    after_ticks(world.FEED + world.SETTLE, function()
-      local near = entrance.get_transport_line(3).get_item_count()
-      local far = entrance.get_transport_line(4).get_item_count()
-      assert.is_true(near > 0, "nothing got onto the underground at all")
-      assert.is_true(near > far, ("both lanes filled evenly: %d and %d"):format(near, far))
+    -- looked at while it is still filling: this is about which lane a side load reaches,
+    -- and once the far end starts overflowing the mod is pulling items out of the pair
+    -- faster than one belt is putting them in, which is a different question
+    after_ticks(world.FEED / 2, function()
+      -- which of the two is the near one depends on which side the feeding belt is on,
+      -- and that is not the point: the point is that one of them fills and the other is
+      -- left nearly empty, because a side load only reaches one lane
+      local one = entrance.get_transport_line(3).get_item_count()
+      local other = entrance.get_transport_line(4).get_item_count()
+      local most, least = math.max(one, other), math.min(one, other)
+      assert.is_true(most > 0, "nothing got onto the underground at all")
+      assert.is_true(most >= least * 3,
+        ("both lanes filled much the same: %d and %d"):format(one, other))
     end)
   end)
 

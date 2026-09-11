@@ -29,9 +29,9 @@ world.SETTLE = 90
 ---
 --- Some things that change the answer are never announced: a script that builds or
 --- destroys a belt without raising anything, a wire connected, a condition set. The mod
---- walks the whole map in the background for those, and undertakes to get all the way round
---- within a minute however big the map is. A test that turns one of them off has to wait
---- that long, and nothing shorter is a promise the mod has made.
+--- walks the whole map in the background for those, at a fixed cost per tick, so how long
+--- it takes to come round depends on the map. A minute is generous for a world this size,
+--- and nothing shorter is a promise the mod has made.
 world.RESCAN = 60 * 60 + 120
 
 ---@return LuaSurface

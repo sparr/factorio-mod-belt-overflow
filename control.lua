@@ -984,13 +984,42 @@ local function check_and_update_entity(args)
   end
 end
 
---- How long a re-reading of the whole map may take. Every belt on every surface is looked
---- at again at least this often, whatever it cost to get to it.
-local RESCAN_CYCLE = 60 * 60
+--- How much re-reading of the map is done in a tick. A chunk looked at counts one, and so
+--- does every belt found in it, because looking a belt over is most of what this costs and
+--- a chunk in the middle of a factory holds a great many more than a chunk of forest does.
+---
+--- A fixed amount of work a tick means the cost does not depend on the map at all. What
+--- varies instead is how long the reading takes to come round -- about a minute on a large
+--- map, moments on a small one -- and that is the thing that can afford to vary.
+local RESCAN_BUDGET = 64
 
---- The fewest chunks re-read in a tick, so that a small map comes round often rather than
---- being dribbled through for no saving.
-local RESCAN_FLOOR = 2
+--- Where the background reading of the map has got to, which is deliberately not in
+--- storage. The iterator is a game object and storage has to survive being written to a
+--- file; keeping every chunk position instead was tens of thousands of numbers in every
+--- save on a large map. What is stored is how many chunks into the surface the reading is,
+--- which is enough to make the iterator again and wind it forward to the same place.
+---
+--- Wound forward rather than simply started again, because a save is loaded by a player
+--- joining a game everybody else is still playing. Starting afresh would have that player
+--- reading different chunks on different ticks from everyone else, and finding a belt a
+--- tick sooner or later than they do is enough to put the game out of step.
+local walk
+
+---The surface to read after the one the state names.
+---@param state table
+---@return LuaSurface? surface
+---@return boolean wrapped whether that was the last of them and this is the first again
+local function next_surface(state)
+  local found, first
+  local past = false
+  for _, candidate in pairs(game.surfaces) do
+    if first == nil then first = candidate end
+    if past and found == nil then found = candidate end
+    if candidate.index == state.surface then past = true end
+  end
+  if found then return found, false end
+  return first, true
+end
 
 ---Read a slice of the map again, a different slice each tick.
 ---
@@ -1000,64 +1029,56 @@ local RESCAN_FLOOR = 2
 ---circuit condition set, so a picture assembled purely from events drifts out of date and
 ---stays there until something unrelated happens nearby. This walks the map in the
 ---background and puts it right.
----
----What it costs does not grow with the map. A bigger map is walked in bigger strides, not
----more often, so a minute is a minute whether there are ten chunks or ten thousand -- and
----one minute is also the longest anything above can go unnoticed.
 function rescan_slice()
   local state = storage.rescan
-  if state == nil then state = { index = 1, counted = 0 } storage.rescan = state end
+  if state == nil then state = { at = 0 } storage.rescan = state end
 
-  local surface = state.surface and game.surfaces[state.surface]
-  if state.chunks == nil or surface == nil or not surface.valid
-      or state.index > #state.chunks then
-    -- On to the next surface, or round to the first again. Surfaces come and go -- every
-    -- space platform is one -- so this asks the game for the next one rather than counting.
-    -- The one after the one just finished, and the first one of all to fall back to.
-    local found, first
-    local past = false
-    local carry_on = surface ~= nil and surface.valid
-    for _, candidate in pairs(game.surfaces) do
-      if first == nil then first = candidate end
-      if past and found == nil then found = candidate end
-      if carry_on and candidate.index == state.surface then past = true end
-    end
-    if found == nil then
-      -- Round again, and this is where the stride for the next pass is settled: how many
-      -- chunks the last pass turned out to hold, spread over the minute the next one gets.
-      state.seen = state.counted
-      state.counted = 0
-      found = first
-      if found == nil then return end
-    end
-    state.surface = found.index
-    -- Two numbers each rather than a position apiece: a large map has tens of thousands of
-    -- chunks on it, and that many little tables is a great deal of memory to hold for a
-    -- list of pairs of small integers.
-    local chunks = {}
-    for chunk in found.get_chunks() do
-      chunks[#chunks + 1] = chunk.x
-      chunks[#chunks + 1] = chunk.y
-    end
-    state.chunks = chunks
-    state.index = 1
-    surface = found
+  local surface = state.surface and game.surfaces[state.surface] or nil
+  if surface == nil or not surface.valid then
+    surface = next_surface(state)
+    if surface == nil then return end
+    state.surface = surface.index
+    state.at = 0
   end
 
-  local chunks = state.chunks
-  local budget = math.max(RESCAN_FLOOR, math.ceil((state.seen or 0) / RESCAN_CYCLE))
-  local index = state.index
-  while budget > 0 and index <= #chunks do
-    local left, top = chunks[index] * 32, chunks[index + 1] * 32
-    index = index + 2
-    budget = budget - 1
-    state.counted = state.counted + 1
-    for _, entity in pairs(surface.find_entities_filtered{
-        area = { { left, top }, { left + 32, top + 32 } }, type = BELT_TYPE_LIST }) do
-      check_and_update_entity{ entity = entity --[[@as BeltLikeEntity]] }
+  -- Made again whenever it is not the one the state describes: after a load, or after the
+  -- surface it was walking went away.
+  if walk == nil or walk.surface ~= state.surface or walk.at ~= state.at then
+    walk = { surface = state.surface, at = 0, iter = surface.get_chunks() }
+    while walk.at < state.at and walk.iter() ~= nil do walk.at = walk.at + 1 end
+    -- and if the surface has shrunk since, carry on from wherever that left off
+    state.at = walk.at
+  end
+
+  local budget = RESCAN_BUDGET
+  local wraps = 0
+  while budget > 0 do
+    local chunk = walk.iter()
+    if chunk == nil then
+      -- that surface is done; on to the next, and round to the first when they run out
+      local wrapped
+      surface, wrapped = next_surface(state)
+      if surface == nil then break end
+      if wrapped then
+        wraps = wraps + 1
+        -- every surface there is holds no chunks at all, so there is nothing to read and
+        -- going round again would only find that out twice
+        if wraps > 1 then break end
+      end
+      state.surface = surface.index
+      state.at = 0
+      walk = { surface = state.surface, at = 0, iter = surface.get_chunks() }
+    else
+      walk.at = walk.at + 1
+      state.at = walk.at
+      budget = budget - 1
+      for _, entity in pairs(surface.find_entities_filtered{
+          area = chunk.area, type = BELT_TYPE_LIST }) do
+        budget = budget - 1
+        check_and_update_entity{ entity = entity --[[@as BeltLikeEntity]] }
+      end
     end
   end
-  state.index = index
 end
 
 ---@class params_entity_removal

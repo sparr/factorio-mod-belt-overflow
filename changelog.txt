@@ -12,7 +12,7 @@ Version: 2.1.2
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - An overflow on a space platform with no floor left to put it on goes over the nearest edge rather than staying on the belt
     - Overflowing items can be made to gather into a pile rather than scattering one by one, which fills the ground beside a belt up more slowly. Off unless you ask for it
-    - The mod reads the map again in the background, all the way round within a minute however large the map is. A belt changed by something that reports nothing, such as another mod building or removing one silently or a wire being connected, starts overflowing on its own instead of waiting for somebody to build something nearby
+    - The mod reads the map again in the background for the things nothing reports, such as another mod building or removing a belt silently or a wire being connected. Such a belt starts overflowing on its own instead of waiting for somebody to build something nearby, within moments on a small map and around a minute on a large one
     - What the mod costs no longer grows with how many belts are on the map. Belts that have shed something lately are watched closely and the rest are looked at in turn, so a belt that jams may take up to a second to start overflowing and sheds everything the line behind it brings from then on
   Bugfixes:
     - Fixed belts on one planet or platform being taken for the belts at the same coordinates on another, which left some dead ends never overflowing

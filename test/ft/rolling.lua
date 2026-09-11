@@ -79,3 +79,37 @@ describe("a belt that jams long after the mod has settled down", function()
     end)
   end)
 end)
+
+describe("reading the map again", function()
+  it("can pick up a chunk iterator where it left off", function()
+    -- The background reading keeps its place as a count of chunks rather than as a list of
+    -- them, and makes the iterator again from that count whenever it has lost it: after a
+    -- save is loaded, or after the surface it was walking went away. That only works while
+    -- a fresh iterator gives the same chunks in the same order as the one before it, which
+    -- is an assumption about the engine rather than about this mod, so it is worth holding
+    -- on to.
+    local surface = world.surface()
+    local held = surface.get_chunks()
+    local seen = {}
+    for _ = 1, 5 do
+      local chunk = held()
+      assert.is_not_nil(chunk, "the surface has fewer than five chunks to walk")
+      seen[#seen + 1] = chunk
+    end
+    after_ticks(30, function()
+      -- the one it was holding is still good a moment later
+      local next_one = held()
+      assert.is_not_nil(next_one, "the iterator gave up after being kept for a while")
+      -- and one made afresh and wound past the five already seen agrees about the sixth
+      local again = surface.get_chunks()
+      for n = 1, 5 do
+        local chunk = again()
+        assert.are.equal(seen[n].x, chunk.x, ("chunk %d came out somewhere else"):format(n))
+        assert.are.equal(seen[n].y, chunk.y, ("chunk %d came out somewhere else"):format(n))
+      end
+      local sixth = again()
+      assert.are.equal(next_one.x, sixth.x, "winding a fresh iterator forward went elsewhere")
+      assert.are.equal(next_one.y, sixth.y, "winding a fresh iterator forward went elsewhere")
+    end)
+  end)
+end)

@@ -13,10 +13,12 @@ The mod works in two halves, and every gap belongs to one of them:
 
 A gap is either *the registry not hearing about a change*, or *the reading being late*.
 
-**Everything here is bounded at one minute.** The mod reads the map again of its own accord,
-a slice each tick, and undertakes to get all the way round within a minute however large the
-map is: a larger map is walked in larger strides, not more often. So every gap below that
-the events cannot close is a delay of up to a minute rather than a state the save stays in.
+**Nothing here is a state a save stays in.** The mod reads the map again of its own accord,
+a slice each tick. The slice is a fixed amount of work rather than a fixed share of the map,
+so what it costs does not depend on the map and what varies instead is how long it takes to
+come round: moments on a small map, around a minute on a large one, longer on the largest
+there are. So every gap below that the events cannot close is a delay rather than a
+permanent wrong answer.
 
 The whole map is also read outright when the mod is added to a save and when the mod set or
 a mod version changes, and a mod that does something the events do not describe — builds a
@@ -73,8 +75,8 @@ is kept, so the reading that does happen acts on the whole stretch.
 this way leaves the belt behind it believing it still has somewhere to go.
 
 **Duration:** until something else changes nearby, or the background reading of the map
-reaches that chunk, whichever comes first. At most a minute. Six tests in `lifecycle.lua`
-cover both directions and wait exactly that long.
+reaches that chunk, whichever comes first. Six tests in `lifecycle.lua` cover both
+directions and wait for the reading rather than for an event.
 
 ### A belt becoming controlled by a circuit
 
@@ -96,8 +98,8 @@ causes the belts feeding it to be looked at again.
 stops that belt, they back up in silence and nothing is shed.
 
 **Duration:** until something is built or removed near them, or the background reading of the
-map reaches that chunk. At most a minute. A test in `circuits.lua` connects a wire with
-nothing raised at all and waits for it.
+map reaches that chunk. A test in `circuits.lua` connects a wire with nothing raised at all
+and waits for it.
 
 **How sure are we of the part that works:** the copy-paste path has a test. The window path
 cannot be tested, because `on_gui_closed` is one of the events a script is not allowed to
@@ -117,7 +119,7 @@ rotating or flipping a belt is heard; a script doing the same silently is not.
 **Effect:** what feeds what changes without the registry being told.
 
 **Duration:** until something near it changes, or the background reading of the map reaches
-that chunk. At most a minute.
+that chunk.
 
 ## The reading being wrong
 

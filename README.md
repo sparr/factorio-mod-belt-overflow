@@ -21,7 +21,7 @@ Suggested approaches for minimizing damage from overflow:
 
 ## For other mods
 
-This mod works out which belts might overflow when it hears a belt built, rotated or removed nearby. A script that changes belts without raising `script_raised_built` or `script_raised_destroy`, or that wires a belt to a circuit, says nothing it can hear, and there is no event for either. It reads the map again in the background for those, getting all the way round within a minute however large the map is, so nothing stays wrong indefinitely. To have a change picked up at once instead, tell it directly:
+This mod works out which belts might overflow when it hears a belt built, rotated or removed nearby. A script that changes belts without raising `script_raised_built` or `script_raised_destroy`, or that wires a belt to a circuit, says nothing it can hear, and there is no event for either. It reads the map again in the background for those, at a fixed cost per tick, so nothing stays wrong indefinitely; a small map comes round in moments and a large one in around a minute. To have a change picked up at once instead, tell it directly:
 
 ```lua
 remote.call("belt-overflow", "refreshPosition", position, surface)  -- one spot

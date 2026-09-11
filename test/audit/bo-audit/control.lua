@@ -198,6 +198,8 @@ end
 ---@param surface LuaSurface
 ---@param counts table
 ---@return string? why nil if something could be put down there
+---@return MapPosition? landed where a trial item ended up, which can be some way from the
+---spot it was aimed at when that spot is water or is taken up
 local function nothing_would_take_it(entity, surface, counts)
   for line, count in pairs(counts) do
     if count > 0 then
@@ -209,8 +211,9 @@ local function nothing_would_take_it(entity, surface, counts)
       local made = surface.spill_item_stack{
         position = spot, stack = { name = "iron-plate", count = 1 },
         enable_looted = false, allow_belts = true }
+      local landed = made[1] and made[1].position
       for _, thing in pairs(made) do thing.destroy() end
-      if #made > 0 then return nil end
+      if landed then return nil, landed end
     end
   end
   return "nothing there will take it"
@@ -285,7 +288,16 @@ local function audit(round_name)
 
     local moved = anything_moved(entity, before)
     local spilling = overflowing(entity, surface, counts)
-    local excuse = (not spilling) and nothing_would_take_it(entity, surface, counts) or nil
+    local excuse, landed
+    if not spilling then
+      excuse, landed = nothing_would_take_it(entity, surface, counts)
+      -- spilling looks outward from the spot it is aimed at, so over water or over
+      -- anything taken up the item ends up some tiles away: look where one actually goes
+      if landed and #surface.find_entities_filtered{
+          type = "item-entity", position = landed, radius = 1.5 } > 0 then
+        spilling = true
+      end
+    end
     local name = ("%-18s %-6s %s"):format(kind, moved and "moving" or "still",
       spilling and "overflowing" or (excuse and ("nothing to spill onto: " .. excuse))
         or "NOTHING SPILLED")

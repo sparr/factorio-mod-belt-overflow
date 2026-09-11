@@ -56,6 +56,46 @@ describe("a fast belt running onto a slower one", function()
   end)
 end)
 
+describe("a belt handing over faster than the far end can take it", function()
+  it("spills the excess and lets the rest through", function()
+    -- The whole design in one measurement. A yellow belt carries an eighth of an item a
+    -- tick to a lane and an express belt brings three eighths, so a third of what arrives
+    -- should get through and two thirds is surplus. The mod takes the surplus and nothing
+    -- more: it competes with the slow belt for the item at the head, and it must lose that
+    -- competition as often as the slow belt is able to win it, or a mod meant to keep a
+    -- factory running would be starving the thing at the end of the line.
+    local fast = {}
+    for n = 0, 3 do fast[#fast + 1] = world.place("express-transport-belt", n, 0, E) end
+    for n = 4, 9 do world.place("transport-belt", n, 0, E) end
+    world.loader("loader-1x1", 10, 0, E, "input")
+    local chest = world.chest(11, 0)
+    world.refresh()
+    for n = 1, 1200, 2 do
+      after_ticks(n, function()
+        for _, belt in pairs(fast) do
+          for line = 1, 2 do
+            belt.get_transport_line(line).insert_at_back{ name = "iron-plate", count = 1 }
+          end
+        end
+      end)
+    end
+    after_ticks(1250, function()
+      local through = chest.get_inventory(defines.inventory.chest)
+        .get_item_count("iron-plate")
+      local spilled = world.loose()
+      local total = through + spilled
+      assert.is_true(total > 200, ("only %d items went anywhere at all"):format(total))
+      local share = through * 100 / total
+      assert.is_true(share > 25,
+        ("only %d%% of what arrived got through; the slow belt is being starved")
+          :format(share))
+      assert.is_true(share < 50,
+        ("%d%% got through, which is more than the slow belt can carry")
+          :format(share))
+    end)
+  end)
+end)
+
 describe("a belt joining another from the side", function()
   it("does not overflow when the belt it joins is a corner", function()
     -- nothing feeds the target from behind, so it turns rather than being side loaded

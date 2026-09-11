@@ -13,6 +13,14 @@ The mod works in two halves, and every gap belongs to one of them:
 
 A gap is either *the registry not hearing about a change*, or *the reading being late*.
 
+**"Until the map is read again" is not a reassurance.** The whole map is read on two
+occasions only: when the mod is added to a save, and when the mod set or a mod version
+changes. There is no periodic rescan. A player who installs this mod and then leaves their
+mods alone will never get another one. So every gap below that ends in "waits for the map to
+be read again" means, for most saves, *waits for ever* -- and what saves it in practice is
+the other half of the sentence, that building or removing anything near the belt puts it
+right. A belt in the middle of a factory nobody touches again does not get that either.
+
 ## Delays, by design
 
 ### A belt with nothing on it is looked at up to a second apart
@@ -53,18 +61,34 @@ this way leaves the belt behind it believing it still has somewhere to go.
 **Would close it:** nothing available. There is no event, and the mod cannot be told about
 something that chose not to say anything. A rolling rescan would bound it to one sweep.
 
-### Another mod wiring a belt to a circuit by script
+### A belt becoming controlled by a circuit
 
-**Trigger:** a script setting `circuit_enable_disable` on a belt, raising none of the three
-moments the mod listens for — the player closing the belt's window, settings pasted onto it,
-a blueprint stamped over it.
+There is no signal for this at all. Nothing in the game reports a wire being connected or a
+control behaviour changing — of every event the game has, none mentions wires or circuits.
+So the mod cannot see a belt become circuit controlled; it can only see three other things
+happen and guess that this might be why.
 
-**Effect:** the belts feeding it are not dead ends as far as the mod knows, so when the
-circuit stops that belt they back up silently.
+**What it does hear:** the player closing the window they set the condition in, settings
+copied onto the belt from another entity, and a blueprint stamped over it. Each of those
+causes the belts feeding it to be looked at again.
 
-**Duration:** until something near them changes, or the map is read again.
+**What it does not hear:**
 
-**Would close it:** nothing directly. No event in the game mentions wires or circuits.
+- another mod setting `circuit_enable_disable` by script
+- anything else that arrives at a set condition without one of those three moments
+
+**Effect:** the belts feeding it are not dead ends as far as the mod knows. When the circuit
+stops that belt, they back up in silence and nothing is ever shed.
+
+**Duration:** until something is built or removed near them, or the map is read again —
+which, per the note above, may be never.
+
+**How sure are we of the part that works:** the copy-paste path has a test. The window path
+cannot be tested, because `on_gui_closed` is one of the events a script is not allowed to
+raise, so it is believed rather than demonstrated. The blueprint path is untested too, since
+it wants a player holding a blueprint.
+
+**Would close it:** only a rescan, rolling or otherwise. There is nothing to listen to.
 
 ### A script changing a belt's direction, or connecting a linked belt pair
 
@@ -109,16 +133,6 @@ the item to a neighbouring belt deliberately. That was tried and reverted: it me
 where on the neighbour's line the item goes, and the only available answer puts it at the
 back of a merged run, which can be a long way upstream.
 
-### A belt whose speed is not what its prototype says
-
-**Trigger:** another mod changing belt speed at runtime, if that is possible.
-
-**Effect:** the window a lane is judged over is wrong, so the mod spills too eagerly or not
-enough. Speed is remembered per belt when it is first watched and per prototype name.
-
-**Note:** quality does *not* affect belt speed — checked, `QualityPrototype` has no
-multiplier for it — so quality belts are safe.
-
 ### An item id reused
 
 **Trigger:** enough items passing over belts for a `uint32` to wrap.
@@ -128,18 +142,3 @@ belt held up.
 
 **Unverified.** Nothing has been measured about how ids are allocated or whether they are
 reused.
-
-## Instrument, not mod
-
-### The audit has not run against the current reading
-
-The three-round audit last ran against a criterion that has since been replaced twice. Its
-numbers describe a mod that no longer exists.
-
-### The audit judges by what is lying near a belt
-
-It looks three tiles from where a belt aims. The mod tops up the pile it made last time
-rather than making a new one, so most spills leave nothing new at the spot, and a pile can
-be some tiles off after an outward search. Too wide and a belt is credited with its
-neighbour's overflow; too narrow and a working belt is reported. If it starts letting misses
-through, the honest fix is for the mod to say where it put things.

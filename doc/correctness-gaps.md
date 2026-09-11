@@ -1,7 +1,7 @@
 # What this mod still gets wrong
 
-Written 2026-09-11, and revised whenever the mod is. Every entry says what the gap is, what has to happen
-to hit it, how long it lasts, and what would close it. Anything fixed stops being a gap and
+Written 2026-09-11, and revised whenever the mod is. Every entry says what the gap is, what
+has to happen to hit it, how long it lasts, and what would close it. Anything fixed stops being a gap and
 leaves this file, so a stale entry here is itself a bug.
 
 The mod works in two halves, and every gap belongs to one of them:

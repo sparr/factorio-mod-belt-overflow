@@ -5,7 +5,8 @@ Version: 2.1.2
   Changes:
     - A belt overflows when whatever is at the end of it is not getting on as fast as the belt could carry it, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much
     - A belt held up rather than stopped overflows too: a fast belt handing over to a slow one is carrying a third of what it could, and that now shows as plainly as a belt with nothing ahead of it at all. What comes off is the surplus and no more, so whatever is at the end of the line still gets everything it can take
-    - A belt is looked at about as often as it can bring another item along, rather than on one beat for every belt, so a yellow belt is checked less often than a turbo one
+    - A belt is looked at as often as it needs to be for what comes off it to be right, worked out from how fast it carries things, rather than on one beat for every belt
+    - Removed the setting for how often belts are checked. How often a belt is looked at decides how much comes off it, so a slower setting quietly took away overflow that was due rather than saving work harmlessly. A setting may return as a share of a tick the mod may spend, which is a different promise
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - An overflow on a space platform with no floor left to put it on goes over the nearest edge rather than staying on the belt

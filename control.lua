@@ -11,6 +11,7 @@
 ---@field speed? number how far this belt carries an item in a tick
 ---@field quiet? integer how many readings in a row found nothing to do here
 ---@field defer? uint the tick before which nothing on this belt can have reached the end
+---@field looked? uint the tick this belt was last looked at
 ---@field expect? { [integer]: uint } the id of the item each lane should find at its front
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
@@ -34,8 +35,6 @@
 ---would either do nothing or replace the engine's own table with whatever it happens to
 ---be at that moment, which is nothing at all.
 
--- poll_frequency is checks per second, polling_cycles is ticks per check
-local polling_cycles
 --- How often to look at a belt of each kind, remembered by name and worked out on demand.
 local poll_intervals = {}
 
@@ -50,7 +49,6 @@ local poll_intervals = {}
 local spill_reach
 
 local function refreshPolling()
-  polling_cycles = math.floor(60 / settings.global['belt_overflow_poll_frequency'].value)
   local reach = settings.global['belt_overflow_spill_reach'].value--[[@as integer]]
   spill_reach = reach > 0 and reach or nil
   -- worked out from the new rate the next time each kind of belt is asked about
@@ -446,9 +444,12 @@ local function poll_interval_of(entity)
   local interval = poll_intervals[entity.name]
   if interval == nil then
     local speed = belt_speed_of(entity)
-    interval = math.floor(ITEM_SPACING / speed)
-    -- never more often than the player has asked for
-    interval = math.max(interval, polling_cycles, 1)
+    -- Rounded up, not down. The window is how long a belt with nothing in its way would
+    -- have taken to see the front item off, and a window shorter than that calls an item
+    -- held up before its turn has even come round -- which means taking it before whatever
+    -- is at the end of the line has had its chance at it.
+    interval = math.ceil(ITEM_SPACING / speed)
+    interval = math.max(interval, 1)
     poll_intervals[entity.name] = interval
   end
   return interval
@@ -492,16 +493,16 @@ local function onTick(event)
         local step = interval and ((event.tick - unit_number) % interval) or nil
         if interval == nil then
           cleartermbelt(unit_number)
+        -- Put off while the front item still has ground to cover: a belt cannot carry it
+        -- faster than it carries it, so until it could have reached the end there is
+        -- nothing to find. What was written down is kept, since the item is the same item
+        -- and the window it is judged over simply grows, so the reading that does happen
+        -- can act on it rather than having to start again.
         elseif terminal_belt.defer and event.tick < terminal_belt.defer then
-          -- The front item was last seen with ground to cover, and a belt cannot carry it
-          -- faster than it carries it. Until it could have reached the end there is nothing
-          -- to find, so there is no sense in looking. A reading that is skipped this way
-          -- leaves no front item written down, so the next one starts a fresh pair rather
-          -- than comparing against something stale.
-          terminal_belt.heads = nil
-        elseif step < 2 and not terminal_belt.entity.valid then
+          terminal_belt.deferred = true
+        elseif step == 0 and not terminal_belt.entity.valid then
           cleartermbelt(unit_number)
-        elseif step < 2 and terminal_belt.entity.status ~= SWITCHED_OFF then
+        elseif step == 0 and terminal_belt.entity.status ~= SWITCHED_OFF then
           -- A belt that is not running is not a belt with a problem: it is doing what it
           -- was told. Its items may sit there as long as the circuit says so, and what
           -- backs up behind it is the business of the belts behind it, which are dead ends
@@ -517,6 +518,8 @@ local function onTick(event)
           -- readings is set to.
           --- whether this reading found anything worth doing
           local busy = false
+          --- whether any watched lane had anything on it at all
+          local carrying_anything = false
           for i=1,#terminal_belt.lines do
             local line = terminal_belt.lines[i]
             -- Where this lane's items are being taken from. Usually this belt, but a belt
@@ -556,6 +559,7 @@ local function onTick(event)
             -- either once belt stacking is researched. None of that needs knowing to see
             -- that something is not getting on.
             local carrying = tl.get_item_count()
+            if carrying > 0 then carrying_anything = true end
             local detailed = carrying > 0 and tl.get_detailed_contents() or nil
             local front = detailed and detailed[1]
             local was = terminal_belt.heads[line]
@@ -563,6 +567,11 @@ local function onTick(event)
             local expected = terminal_belt.expect[line]
             local speed = terminal_belt.speed
             if source ~= entity then speed = belt_speed_of(source) end
+            -- How long it actually is since this belt was last looked at, rather than how
+            -- long it was meant to be. A reading put off because nothing could have reached
+            -- the end yet, or one delayed because the belt had been quiet, covers a longer
+            -- stretch than the beat says, and the front item had that long to get away.
+            local since = event.tick - (terminal_belt.looked or (event.tick - interval))
 
             -- What the front of a lane says, once for every time the belt could have
             -- brought one item length along.
@@ -583,7 +592,7 @@ local function onTick(event)
             local held_up, arrived = false, false
             if front and was and expected then
               if front.unique_id == expected then
-                held_up = front.position <= (interval * speed) + NOT_MOVED
+                held_up = front.position <= (since * speed) + NOT_MOVED
               elseif front.position <= was then
                 arrived = true
               end
@@ -804,7 +813,13 @@ local function onTick(event)
             terminal_belt.expect[line] = next_front and next_front.unique_id or nil
           end
           do
-            if busy then
+            terminal_belt.looked = event.tick
+            if busy or carrying_anything then
+              -- Only a belt with nothing on it at all is left longer between looks. A belt
+              -- that is carrying something may need spilling from at any moment, and one
+              -- being metered needs it on some readings and not others -- so backing off
+              -- from a belt merely because this reading found nothing takes away spills
+              -- that were due, which showed up as a slow belt being starved of its share.
               terminal_belt.quiet = nil
               terminal_belt.defer = nil
             else
@@ -1010,8 +1025,7 @@ end
 local function onRuntimeModSettingChanged(args)
   if args.setting == "belt_overflow_draw_indicators" then
     updateIndicators()
-  elseif args.setting == "belt_overflow_poll_frequency"
-      or args.setting == "belt_overflow_spill_reach" then
+  elseif args.setting == "belt_overflow_spill_reach" then
     refreshPolling()
   end
 end

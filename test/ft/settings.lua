@@ -11,7 +11,6 @@ before_each(world.clear)
 after_each(function()
   world.clear()
   set("belt_overflow_draw_indicators", false)
-  set("belt_overflow_poll_frequency", 20)
 end)
 
 ---Four belts going nowhere, being fed.
@@ -72,46 +71,7 @@ describe("the indicator setting", function()
   end)
 end)
 
-describe("the polling frequency setting", function()
-  ---How many separate ticks items were seen landing on, over a stretch of time.
-  ---@param ticks number
-  ---@param done fun(bursts: integer)
-  local function count_bursts(ticks, done)
-    local seen, bursts = 0, 0
-    for n = 1, ticks do
-      after_ticks(n, function()
-        local now = world.loose()
-        if now > seen then bursts = bursts + 1 end
-        seen = now
-        if n == ticks then done(bursts) end
-      end)
-    end
-  end
-
-  it("drops no more often than the belt can bring another item along", function()
-    -- Asking to look every tick does not make things come off faster: a yellow belt brings
-    -- one item length forward every eight ticks, and there is nothing to see in between.
-    -- The setting is a limit on how often the mod looks, not a lever on how fast a belt
-    -- empties.
-    set("belt_overflow_poll_frequency", 60)
-    dead_end()
-    count_bursts(120, function(bursts)
-      assert.is_true(bursts > 4,
-        ("looking every tick only dropped things on %d ticks"):format(bursts))
-      assert.is_true(bursts <= 120 / 8 + 1,
-        ("dropped things on %d ticks, which is oftener than a yellow belt can deliver")
-          :format(bursts))
-    end)
-  end)
-
-  it("drops rarely when it is asked to look rarely, without a restart", function()
-    -- the point of this one is the "without a restart": the interval used to be worked
-    -- out once while the mod loaded, so moving the slider did nothing until then
-    set("belt_overflow_poll_frequency", 1)
-    dead_end()
-    count_bursts(120, function(bursts)
-      assert.is_true(bursts <= 3,
-        ("looking once a second still dropped things on %d ticks"):format(bursts))
-    end)
-  end)
-end)
+-- There was a pair of tests here for a setting that no longer exists. How often a belt is
+-- looked at is now worked out from how fast it carries things, because anything less often
+-- than that takes away spills that were due. A setting may come back as a share of a tick
+-- the mod may spend, which is a different thing to test.

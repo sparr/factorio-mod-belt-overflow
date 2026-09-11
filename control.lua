@@ -446,19 +446,27 @@ local function onTick(event)
             -- was full when it was carrying one stack on an otherwise empty belt. Counting
             -- them one to a stack, which is what a lane does without the research, gives
             -- the same answer it always did.
-            -- Stuck, rather than full. What matters about a lane at the end of a line is
-            -- whether the thing at the front of it is going anywhere, and the answer is
-            -- where that thing sat a moment ago against where it sits now. Waiting for the
-            -- lane to fill first meant a belt held four before anything came off it, and
-            -- meant knowing how many each shape of lane holds -- five round the outside of
-            -- a corner, two round the inside, and some other number again once belt
-            -- stacking is researched. None of that needs knowing to see that nothing has
-            -- moved.
+            -- Held up, rather than full. What matters about a lane at the end of a line
+            -- is whether what is at the front of it is getting on as fast as the belt can
+            -- carry it. A line position is in tiles, and between two looks a tick apart the
+            -- front item advances by the belt's own speed exactly -- measured on every
+            -- shape, including the two unequal lanes of a corner and the four tile run
+            -- under a pair of undergrounds. Less than that and something ahead is setting
+            -- the pace instead of the belt: nothing at all if it is blocked, a slower belt
+            -- if it is being metered. A jump backwards is the item having left, which is
+            -- the whole business working.
+            --
+            -- Waiting for the lane to fill instead meant a belt held four before it shed
+            -- anything, and meant knowing how much each shape holds -- five round the
+            -- outside of a corner, two round the inside, four times either once belt
+            -- stacking is researched. None of that needs knowing to see that something is
+            -- not getting on.
             local front = tl.get_detailed_contents()[1]
             local was = terminal_belt.heads[line]
             terminal_belt.heads[line] = front and front.position or nil
-            if comparing and front and was
-                and math.abs(front.position - was) < NOT_MOVED then
+            local advance = (front and was) and (was - front.position) or nil
+            if comparing and advance and advance >= 0
+                and advance < belt_speed_of(entity) - NOT_MOVED then
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things

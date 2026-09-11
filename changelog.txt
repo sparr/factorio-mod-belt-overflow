@@ -3,8 +3,8 @@ Version: 2.1.2
   Features:
     - Added a setting for how far an overflowing item may be carried to find somewhere it fits, which is as far as it takes unless you say otherwise
   Changes:
-    - A belt overflows when whatever is at the end of it has stopped moving, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much
-    - A fast belt handing over to a slow one only overflows once the slow belt is backed up too. While the slow belt is carrying things away it is setting the pace, not blocking anything
+    - A belt overflows when whatever is at the end of it is not getting on as fast as the belt could carry it, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much
+    - A belt held up rather than stopped overflows too: a fast belt handing over to a slow one is carrying a third of what it could, and that now shows as plainly as a belt with nothing ahead of it at all
     - A belt is looked at about as often as it can bring another item along, rather than on one beat for every belt, so a yellow belt is checked less often than a turbo one
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge

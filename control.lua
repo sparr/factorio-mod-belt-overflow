@@ -1037,6 +1037,9 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, onRuntimeModSetti
 
 script.on_event(defines.events.on_built_entity, onPlaceEntity)
 script.on_event(defines.events.on_robot_built_entity, onPlaceEntity)
+-- A space platform builds its own belts, and says so in its own event rather than in the
+-- one construction robots use. Everything a player stamps onto a platform arrives this way.
+script.on_event(defines.events.on_space_platform_built_entity, onPlaceEntity)
 
 -- a belt another mod put down, revived from a ghost or took away is as real as one a
 -- player built, and these are how a script says it has done so. There is no matching
@@ -1048,6 +1051,20 @@ script.on_event(defines.events.script_raised_revive, onPlaceEntity)
 script.on_event(defines.events.script_raised_destroy, onRemoveEntity)
 
 script.on_event(defines.events.on_player_rotated_entity, onPlaceEntity)
+-- flipping a belt turns a corner the other way, which changes what feeds what
+script.on_event(defines.events.on_player_flipped_entity, onPlaceEntity)
+
+---A belt that has just been copied into existence, which the cloning events describe by
+---where it went rather than by what it is.
+---@param event EventData.on_entity_cloned
+local function onCloneEntity(event)
+  local entity = event.destination
+  if entity and entity.valid then
+    onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
+  end
+end
+
+script.on_event(defines.events.on_entity_cloned, onCloneEntity)
 
 ---Something about a belt may have changed that nothing tells the mod about directly.
 ---
@@ -1070,6 +1087,7 @@ script.on_event(defines.events.on_blueprint_settings_pasted, onSettingsMayHaveCh
 
 script.on_event(defines.events.on_pre_player_mined_item, onRemoveEntity)
 script.on_event(defines.events.on_robot_pre_mined, onRemoveEntity)
+script.on_event(defines.events.on_space_platform_pre_mined, onRemoveEntity)
 script.on_event(defines.events.on_entity_died, onRemoveEntity)
 
 script.on_event(defines.events.on_tick, onTick)

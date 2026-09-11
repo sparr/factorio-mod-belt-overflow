@@ -16,6 +16,7 @@ Version: 2.1.2
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed
     - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, in a factory with no room to spare; they stay on the belt instead
     - Fixed overflowing items losing their quality on the way to the ground
+    - Fixed belts built or taken away on a space platform being ignored: a platform builds its own belts and says so in its own event, not the one construction robots use, so everything stamped onto a platform was invisible until the mod next read the whole map
     - Fixed a belt that had buried itself in its own overflow quietly giving up. Once the ground beside it filled, the nearest place its overflow would fit was the belt it had just come off, and it was handed straight back; what comes off is now taken from further up the line instead, and put down at the end of it as before
     - Fixed items being destroyed when a belt was aimed at a hole in the world that was not the edge of a space platform, which only another mod can arrange; the belt keeps them, or puts them down on whatever ground it can find
     - Fixed a belt held still by a circuit condition never overflowing: the belts feeding it now spill, while the one that was switched off keeps what it is carrying

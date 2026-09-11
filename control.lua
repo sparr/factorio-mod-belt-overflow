@@ -225,6 +225,37 @@ local function all_indicators()
   return rendering.get_all_objects("belt-overflow")
 end
 
+--- How far to look for the edge of a platform, growing until something is found, so that a
+--- belt in the middle of a crowded floor does not pay for a search of the whole surface
+--- while one at the rim pays for four tiles' worth.
+local VOID_REACH = { 4, 12, 32 }
+
+---The nearest hole in the world to a spot, if there is one within reach.
+---
+---Asked of the tiles by what they collide with rather than by name, so that anything that
+---is a hole counts, whatever a mod calls it.
+---@param surface LuaSurface
+---@param from Vector
+---@param limit integer? how far to look, or nil for as far as it takes
+---@return MapPosition?
+local function nearest_void(surface, from, limit)
+  for _, radius in ipairs(VOID_REACH) do
+    if limit and radius > limit then radius = limit end
+    local tiles = surface.find_tiles_filtered{
+      position = { from[1], from[2] }, radius = radius, collision_mask = "empty_space" }
+    local best, nearest
+    for i = 1, #tiles do
+      local at = tiles[i].position
+      local dx, dy = (at.x + 0.5) - from[1], (at.y + 0.5) - from[2]
+      local away = (dx * dx) + (dy * dy)
+      if nearest == nil or away < nearest then best, nearest = at, away end
+    end
+    if best then return { x = best.x + 0.5, y = best.y + 0.5 } end
+    if limit and radius >= limit then return nil end
+  end
+  return nil
+end
+
 ---Forget a terminal belt.
 ---
 ---Keyed by surface as well as position: every planet and every space platform has its own
@@ -386,6 +417,14 @@ local function onTick(event)
                       end
                     end
 
+                    -- Spilling makes an entity when the item lands on the ground and
+                    -- nothing when it lands on a belt, so an empty answer does not mean it
+                    -- went nowhere. What it can also mean is that the only room anywhere
+                    -- near was on this very belt, which is not somewhere to put it: the
+                    -- belt is exactly as stuck as it was, and counting that as a success
+                    -- is how a belt on a crowded space platform went round this loop for
+                    -- ever without ever losing an item.
+                    local returned = false
                     if not placed then
                       local before = tl.get_item_count()
                       local made = entity.surface.spill_item_stack{
@@ -397,21 +436,47 @@ local function onTick(event)
                         max_radius = spill_reach,
                       }
                       if made[1] then terminal_belt.piles[line] = made[1] end
-                      -- spilling makes an entity when the item lands on the ground and
-                      -- nothing when it lands on a belt, so an empty answer means either a
-                      -- belt took it or nothing did: ask whether this line grew because
-                      -- the item went back onto it, and whether a belt stands where it was
-                      -- aimed
+                      returned = tl.get_item_count() > before
                       placed = #made > 0
-                        or tl.get_item_count() > before
-                        or entity.surface.find_entities_filtered{
-                          position = spill_pos, radius = 0.4, limit = 1,
-                          type = {"transport-belt","underground-belt","splitter",
-                                  "linked-belt"},
-                        }[1] ~= nil
+                      if not placed and not returned then
+                        -- a belt other than this one standing where it was aimed has taken
+                        -- it and is carrying it away, which is a fine place for it to go
+                        for _, near in pairs(entity.surface.find_entities_filtered{
+                            position = spill_pos, radius = 0.4,
+                            type = {"transport-belt","underground-belt","splitter",
+                                    "linked-belt"} }) do
+                          if near ~= entity then placed = true break end
+                        end
+                      end
                     end
 
-                    if not placed then
+                    if not placed and entity.surface.platform then
+                      -- Nothing on this floor will take it, and a platform's floor is all
+                      -- the floor there is: looking further out finds more of the same and
+                      -- then the edge. Over the side is where the rest of this platform's
+                      -- overflow goes, so this can go the same way rather than back onto a
+                      -- belt that is already stuck, which is how it stays stuck.
+                      local edge = nearest_void(entity.surface, spill_pos, spill_reach)
+                      if edge and returned then
+                        -- it bounced back onto this belt a moment ago; take it off again,
+                        -- and if it will not come off then leave it rather than making a
+                        -- second one
+                        local again = tl.remove_item(itemstack)
+                        if again > 0 then itemstack.count = again else edge = nil end
+                      end
+                      if edge then
+                        local dx, dy = edge.x - spill_pos[1], edge.y - spill_pos[2]
+                        local far = math.sqrt((dx * dx) + (dy * dy))
+                        -- thrown outward, the way it was already heading, rather than back
+                        -- across the floor it could not land on
+                        local away = far > 0 and { dx / far, dy / far }
+                          or { ahead[1], ahead[2] }
+                        entity.surface.platform.eject_item(itemstack, { edge.x, edge.y }, away)
+                        placed = true
+                      end
+                    end
+
+                    if not placed and not returned then
                       -- nothing would take it, so it goes back where it came from
                       tl.insert_at_back(itemstack)
                     end

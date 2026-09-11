@@ -124,6 +124,42 @@ describe("belts on a space platform", function()
     end)
   end)
 
+  it("throws it over the side when there is no floor left to put it on", function()
+    -- A platform's floor runs out, and what is left of it here is taken up. On a planet
+    -- spilling would keep looking outward until it found bare ground; there is no bare
+    -- ground to find on a platform, so an overflow that cannot be put down has to go over
+    -- the side rather than back onto a belt that is already stuck.
+    local floor = {}
+    for x = -1, 1 do
+      floor[#floor + 1] = { name = "space-platform-foundation", position = { x, 0 } }
+    end
+    -- everything else goes back to nothing, so the strip is all the floor there is
+    local void = {}
+    for x = -14, 14 do
+      for y = -14, 14 do
+        if not (y == 0 and x >= -1 and x <= 1) then
+          void[#void + 1] = { name = "empty-space", position = { x, y } }
+        end
+      end
+    end
+    surface.set_tiles(void)
+    surface.set_tiles(floor)
+    -- the two tiles either side of the belt are taken, so nothing can be put down at all
+    for _, x in ipairs({ -1, 1 }) do
+      surface.create_entity{ name = "steel-chest", position = { x + 0.5, 0.5 },
+        force = "player" }
+    end
+    local stuck = belt(0, 0, E)
+    remote.call("belt-overflow", "refreshData")
+    feed({ stuck })
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.are.equal(0, loose_on_platform(),
+        "something was put down on a platform with no floor to spare")
+      assert.is_true(#platform.ejected_items > 0,
+        "a belt with nowhere to put its overflow kept it instead of throwing it clear")
+    end)
+  end)
+
   it("does not lose what it throws, nor keep it on the belt", function()
     local edge = belt(12, 0, W)
     remote.call("belt-overflow", "refreshData")

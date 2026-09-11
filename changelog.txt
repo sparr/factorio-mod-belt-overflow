@@ -5,6 +5,7 @@ Version: 2.1.2
   Changes:
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
+    - An overflow on a space platform with no floor left to put it on goes over the nearest edge rather than staying on the belt
     - Overflowing items can be made to gather into a pile rather than scattering one by one, which fills the ground beside a belt up more slowly. Off unless you ask for it
   Bugfixes:
     - Fixed belts on one planet or platform being taken for the belts at the same coordinates on another, which left some dead ends never overflowing
@@ -12,6 +13,8 @@ Version: 2.1.2
     - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, in a factory with no room to spare; they stay on the belt instead
     - Fixed overflowing items losing their quality on the way to the ground
     - Fixed belts spilling while they still had room, wherever belts carry stacked items: a lane holding one stack of four was taken for a full one
+    - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
+    - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
   Info:
     - Much of how the mod works out where a belt ends, and where what comes off it lands, is now asked of the game rather than worked out from the map around each belt
 ---------------------------------------------------------------------------------------------------

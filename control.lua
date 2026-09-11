@@ -211,6 +211,21 @@ local function target_refuses(entity, entity_direction, target, entity_to_ignore
   -- side loaded and so is a dead end for whatever is trying to get on.
   if target_type~="transport-belt" then return true end
 
+  -- Arriving at an angle is either a corner, which flows, or a side load, which has to
+  -- wait for a gap and so can stay stuck for good. The engine has already decided which
+  -- and drawn it: a belt renders as a curve exactly when one belt meets it from the side
+  -- and nothing comes from behind. Asking it is one property read where working it out
+  -- meant searching two tiles for something pointing the right way, and it is the more
+  -- truthful answer, since it accounts for whatever else the engine weighs up.
+  if entity_to_ignore == nil then
+    return target.belt_shape == "straight"
+  end
+
+  -- Except while something is on its way out. The belt being removed is still standing
+  -- when this is asked, so the engine is still drawing the join as it is rather than as it
+  -- is about to be, and a target that is about to lose what feeds it from behind is about
+  -- to become a curve. That is worth a look around, and only ever for the one belt being
+  -- taken away rather than for all of them.
   ---Is there a belt feeding into the start or other side of the target belt?
   local belt_behind_target = false
   local entity_position = entity.position

@@ -187,6 +187,35 @@ end
 ---round began, so whatever is there was spilled since, however early in the round that
 ---was. Asked per lane rather than in a circle round the belt, which would pick up a
 ---neighbour's overflow.
+---Could anything be put down where this belt would spill it? A belt at the spot takes the
+---item and carries it off, leaving nothing on the ground to find; and at the edge of a
+---space platform, or in a factory where every tile within reach is taken up, nothing will
+---take it at all, which the mod answers by leaving the item on the belt.
+---
+---Asked by trying it and clearing up afterwards, since nothing else gives a straight
+---answer.
+---@param entity LuaEntity
+---@param surface LuaSurface
+---@param counts table
+---@return string? why nil if something could be put down there
+local function nothing_would_take_it(entity, surface, counts)
+  for line, count in pairs(counts) do
+    if count > 0 then
+      local spot = spill_spot(entity, line)
+      if surface.find_entities_filtered{ position = spot, radius = 0.4, limit = 1,
+          type = { "transport-belt", "underground-belt", "splitter", "linked-belt" } }[1] then
+        return "a belt at the spot carries it away"
+      end
+      local made = surface.spill_item_stack{
+        position = spot, stack = { name = "iron-plate", count = 1 },
+        enable_looted = false, allow_belts = true }
+      for _, thing in pairs(made) do thing.destroy() end
+      if #made > 0 then return nil end
+    end
+  end
+  return "nothing there will take it"
+end
+
 local function overflowing(entity, surface, counts)
   for line, count in pairs(counts) do
     if count > 0 then
@@ -256,10 +285,12 @@ local function audit(round_name)
 
     local moved = anything_moved(entity, before)
     local spilling = overflowing(entity, surface, counts)
-    local name = ("%-18s %-6s %s"):format(kind,
-      moved and "moving" or "still", spilling and "overflowing" or "NOTHING SPILLED")
+    local excuse = (not spilling) and nothing_would_take_it(entity, surface, counts) or nil
+    local name = ("%-18s %-6s %s"):format(kind, moved and "moving" or "still",
+      spilling and "overflowing" or (excuse and ("nothing to spill onto: " .. excuse))
+        or "NOTHING SPILLED")
     buckets[name] = (buckets[name] or 0) + 1
-    if not spilling and not moved then
+    if not spilling and not moved and not excuse then
       missed = missed + 1
       local shown = {}
       for line, count in pairs(counts) do

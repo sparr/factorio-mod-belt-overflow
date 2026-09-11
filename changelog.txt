@@ -3,6 +3,7 @@ Version: 2.1.2
   Bugfixes:
     - Fixed belts on one planet or platform being taken for the belts at the same coordinates on another, which left some dead ends never overflowing
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed
+    - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, such as at the edge of a space platform or in a factory with no room to spare
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 2026-09-10

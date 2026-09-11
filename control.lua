@@ -423,22 +423,41 @@ local function onTick(event)
                   -- named rather than left to its default because it is the whole point:
                   -- an overflow landing on the belt beside it is the havoc this mod is
                   -- for, not an accident to be tidied away.
-                  entity.surface.spill_item_stack{
+                  local before = tl.get_item_count()
+                  local made = entity.surface.spill_item_stack{
                     position = spill_pos,
                     stack = itemstack,
                     enable_looted = false,
                     allow_belts = true,
                   }
+                  -- Did it go anywhere? Spilling makes an entity when the item lands on
+                  -- the ground and nothing when it lands on a belt, so an empty answer
+                  -- means either a belt took it or nothing did. Three things are asked in
+                  -- turn, cheapest first: did anything land, did this very line grow
+                  -- because the item was put back on it, and is there a belt where it was
+                  -- aimed.
+                  --
+                  -- Nothing takes it at the edge of a space platform, where there is only
+                  -- empty space, and nothing takes it in a tight factory where every tile
+                  -- within reach is already taken up. An item nothing will take has to
+                  -- stay on the belt. A jammed belt is a nuisance; an item that stops
+                  -- existing is a hole in the factory.
+                  local landed = #made > 0
+                    or tl.get_item_count() > before
+                  if not landed then
+                    landed = entity.surface.find_entities_filtered{
+                      position = spill_pos, radius = 0.4, limit = 1,
+                      type = {"transport-belt","underground-belt","splitter","linked-belt"},
+                    }[1] ~= nil
+                  end
                 -- disabled this condition for performance reasons
                 -- else -- spill always skips the target spot, fill it first
                 --   e.surface.create_entity{name="item-on-ground",
                 --     position=spill_pos, force=e.force,
                 --     stack={name=item_name, count=1}}
                 -- end
-                if tl.remove_item(itemstack)==0 then
-                --   -- debug("belt-overflow failed to remove "..item_name)
-                else
-                --   -- debug("removed "..item_name.." at "..pos2s(pos))
+                if landed then
+                  tl.remove_item(itemstack)
                 end
               end
             end
@@ -773,6 +792,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.circuits",
     "test.ft.lifecycle",
     "test.ft.surfaces",
+    "test.ft.nowhere",
   }, {
     load_luassert = true,
     game_speed = 100,

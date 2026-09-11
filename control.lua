@@ -208,8 +208,8 @@ end
 
 ---Take away a mark, if it is still there.
 ---
----It may well not be: the engine destroys it along with the belt it was drawn over, which
----is the common way for one to end.
+---It may well not be: the engine destroys a mark along with the belt it was drawn over,
+---which is the common way for one to end.
 ---@param id uint64?
 local function destroy_indicator(id)
   if id then
@@ -218,7 +218,13 @@ local function destroy_indicator(id)
   end
 end
 
----Everything this mod has drawn, whichever version of it did the drawing.
+---Everything this mod has drawn, whether or not it is still remembered.
+---
+---The engine takes a mark away with the belt it was drawn over, so a mark cannot outlive
+---its belt. It can outlive the mod's memory of its belt, which is a different thing: the
+---registry is thrown away and built again whenever what is stored cannot be trusted, and a
+---version that changes the shape of what it stores leaves the marks of the version before
+---it drawn with nothing pointing at them. This is how those are found.
 ---@return LuaRenderObject[]
 local function all_indicators()
   return rendering.get_all_objects("belt-overflow")
@@ -566,9 +572,11 @@ local function refreshData()
       cleartermbelt(unit_number)
     end
   end
-  -- and take away anything still drawn, which belonged to a belt just forgotten. Asked of
-  -- the engine, which knows what this mod has drawn, rather than by walking every chunk of
-  -- every surface looking for it, which is what a mark being an entity used to cost.
+  -- Those were the marks this mod still remembered. Any left are ones it does not, which
+  -- is the case this is here for: whatever was stored has just been declared untrustworthy,
+  -- and a version that stored it differently drew marks all the same. Asked of the engine
+  -- rather than found by walking every chunk of every surface, which is what a mark being
+  -- an entity used to cost.
   for _,object in pairs(all_indicators()) do object.destroy() end
   storage.terminal_belts={}
   -- and find every belt, again in one walk rather than one per kind
@@ -588,8 +596,8 @@ local function updateIndicators()
         end
       end
     else
-      -- take away every mark this mod has drawn, which is the whole truth and includes
-      -- anything an older version of it left behind
+      -- Every mark, not merely every remembered one, so that switching the setting off is
+      -- a way back to none of them however the mod got into the state it is in.
       for _,object in pairs(all_indicators()) do object.destroy() end
       for _,belt in pairs(storage.terminal_belts) do belt.indicator = nil end
     end

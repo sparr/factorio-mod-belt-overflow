@@ -8,6 +8,7 @@
 ---@field sources? { [integer]: BeltLikeEntity } which belt each lane is being taken from
 ---@field reaches? { [integer]: number } how far the last spill on each lane landed
 ---@field interval? integer how many ticks between looks at this belt
+---@field speed? number how far this belt carries an item in a tick
 ---@field metered? boolean whether anything downstream could set this belt's pace
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
@@ -480,6 +481,10 @@ local function onTick(event)
         if interval == nil and terminal_belt.entity and terminal_belt.entity.valid then
           interval = poll_interval_of(terminal_belt.entity)
           terminal_belt.interval = interval
+          -- and how fast it carries things, which is what the reading is measured against.
+          -- Kept here rather than looked up each time: the lookup is by name, and asking a
+          -- belt its name is a trip into the game for something that cannot change.
+          terminal_belt.speed = belt_speed_of(terminal_belt.entity)
         end
         local step = interval and ((event.tick - unit_number) % interval) or nil
         if interval == nil then
@@ -548,8 +553,10 @@ local function onTick(event)
             local was = terminal_belt.heads[line]
             terminal_belt.heads[line] = front and front.position or nil
             local advance = (front and was) and (was - front.position) or nil
+            local speed = terminal_belt.speed
+            if source ~= entity then speed = belt_speed_of(source) end
             if comparing and advance and advance >= 0
-                and advance < belt_speed_of(source) - NOT_MOVED then
+                and advance < speed - NOT_MOVED then
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things

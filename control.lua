@@ -7,6 +7,7 @@
 ---@field heads? { [integer]: number } where the front item on each lane sat at the last look
 ---@field sources? { [integer]: BeltLikeEntity } which belt each lane is being taken from
 ---@field reaches? { [integer]: number } how far the last spill on each lane landed
+---@field interval? integer how many ticks between looks at this belt
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
 
@@ -50,6 +51,10 @@ local function refreshPolling()
   spill_reach = reach > 0 and reach or nil
   -- worked out from the new rate the next time each kind of belt is asked about
   poll_intervals = {}
+  -- and anything already being watched works its own out again
+  if storage and storage.terminal_belts then
+    for _, record in pairs(storage.terminal_belts) do record.interval = nil end
+  end
 end
 refreshPolling()
 
@@ -455,11 +460,21 @@ local function onTick(event)
   do
 
     for unit_number,terminal_belt in pairs(storage.terminal_belts) do
-        if not terminal_belt.entity or not terminal_belt.entity.valid then
+        -- Whether this belt is due is worked out before anything is asked of the game.
+        -- There are thousands of these and most are not due on most ticks; asking each one
+        -- its name and its status first, only to find that out, cost more than everything
+        -- else the mod does put together.
+        local interval = terminal_belt.interval
+        if interval == nil and terminal_belt.entity and terminal_belt.entity.valid then
+          interval = poll_interval_of(terminal_belt.entity)
+          terminal_belt.interval = interval
+        end
+        local step = interval and ((event.tick - unit_number) % interval) or nil
+        if interval == nil then
           cleartermbelt(unit_number)
-        elseif terminal_belt.entity.status ~= SWITCHED_OFF
-            and ((event.tick - unit_number)
-              % poll_interval_of(terminal_belt.entity)) < 2 then
+        elseif step < 2 and not terminal_belt.entity.valid then
+          cleartermbelt(unit_number)
+        elseif step < 2 and terminal_belt.entity.status ~= SWITCHED_OFF then
           -- A belt that is not running is not a belt with a problem: it is doing what it
           -- was told. Its items may sit there as long as the circuit says so, and what
           -- backs up behind it is the business of the belts behind it, which are dead ends
@@ -473,8 +488,7 @@ local function onTick(event)
           -- sixteenth, three thirty-seconds and three sixteenths of a tile -- so a belt
           -- running flat out can never read as standing still, whatever the gap between
           -- readings is set to.
-          local comparing = ((event.tick - unit_number)
-            % poll_interval_of(entity)) == 1
+          local comparing = step == 1
           for i=1,#terminal_belt.lines do
             local line = terminal_belt.lines[i]
             -- Where this lane's items are being taken from. Usually this belt, but a belt

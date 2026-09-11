@@ -1,21 +1,27 @@
 --- Belts with nowhere to put what comes off them.
 ---
 --- The mod takes an item off the belt and puts it on the ground beside it. Sometimes there
---- is no ground to be had: the edge of a space platform is empty space, and in a tight
---- factory every tile within reach can already be taken up, by buildings or by everything
---- this mod has dropped there already. An item that cannot be put down has to stay on the
---- belt. A jammed belt is a nuisance; an item that stops existing is a hole in the
---- factory, and on a real megabase this was losing hundreds of thousands of items a minute.
+--- is no ground to be had: the edge of a space platform is empty space, and a factory can
+--- be packed tightly enough that every tile within reach is taken up, often by what this
+--- mod has already dropped there. An item that cannot be put down has to stay on the belt.
+--- A jammed belt is a nuisance; an item that stops existing is a hole in the factory.
+---
+--- Getting the game to refuse takes some arranging. Spilling looks outward from the spot
+--- it is given and will happily walk an item several tiles to find somewhere, so the
+--- fixture here is an island in a lake: one tile of land with the belt on it, and water
+--- far enough in every direction that the search runs out before it finds anything.
 local world = require("test.ft.world")
 
 local E = defines.direction.east
-local VOID = 12
+--- Far enough that spilling cannot reach dry land, and far enough inside the chunks the
+--- test world has already made that none of it is newly generated ground.
+local LAKE = 24
 
 before_each(world.clear)
 after_each(function()
   local tiles = {}
-  for dx = -VOID, VOID do
-    for dy = -VOID, VOID do
+  for dx = -LAKE, LAKE do
+    for dy = -LAKE, LAKE do
       tiles[#tiles + 1] = { name = "grass-1", position = world.at(dx, dy) }
     end
   end
@@ -23,57 +29,55 @@ after_each(function()
   world.clear()
 end)
 
----A belt on its own scrap of ground, walled in, with nothing beyond it but void, and that
----scrap already covered in items. There is nowhere left within reach to put anything.
+---One tile of land in the middle of a lake, with a belt standing on it.
 ---@return LuaEntity
-local function nowhere_to_put_it()
+local function island()
   local belt = world.place("transport-belt", 0, 0, E)
-  for dx = -1, 1 do
-    for dy = -1, 1 do
-      if not (dx == 0 and dy == 0) then world.place("stone-wall", dx, dy, E) end
-    end
-  end
-  local void = {}
-  for dx = -VOID, VOID do
-    for dy = -VOID, VOID do
-      if math.abs(dx) > 1 or math.abs(dy) > 1 then
-        void[#void + 1] = { name = "out-of-map", position = world.at(dx, dy) }
+  local water = {}
+  for dx = -LAKE, LAKE do
+    for dy = -LAKE, LAKE do
+      if not (dx == 0 and dy == 0) then
+        water[#water + 1] = { name = "deepwater", position = world.at(dx, dy) }
       end
     end
   end
-  world.surface().set_tiles(void)
-
-  -- and cover what ground is left, until it will hold no more
-  for _ = 1, 200 do
-    if not world.surface().create_entity{ name = "item-on-ground", position = world.at(0, 0),
-        stack = { name = "coal", count = 1 } } then break end
-  end
+  world.surface().set_tiles(water)
   world.refresh()
   return belt
 end
 
-describe("a belt with nowhere to put what comes off it", function()
-  it("cannot spill, which is worth knowing before the rest of this is believed", function()
-    nowhere_to_put_it()
+---Everything still in the world around the island: on the belt, and on the ground.
+---@param belt LuaEntity
+---@return integer
+local function still_here(belt)
+  return world.on_belts({ belt }) + world.loose()
+end
+
+describe("a belt on an island in a lake", function()
+  it("has nowhere to spill, which is what makes the rest of this worth asking", function()
+    island()
     local made = world.surface().spill_item_stack{
       position = world.at(1, 0), stack = { name = "iron-plate", count = 1 },
       enable_looted = false, allow_belts = true }
-    assert.are.equal(0, #made, "something could still be put down, so this proves nothing")
+    for _, thing in pairs(made) do thing.destroy() end
+    assert.are.equal(0, #made,
+      "something could be put down after all, so this fixture proves nothing")
   end)
 
-  it("keeps its items rather than destroying them", function()
-    local belt = nowhere_to_put_it()
-    world.feed({ belt })
-    local held
-    after_ticks(world.FEED + 30, function()
-      held = world.on_belts({ belt }) + world.loose()
-      assert.is_true(world.on_belts({ belt }) > 0, "nothing got onto the belt at all")
-    end)
+  it("keeps every item it is given rather than dropping any in the water", function()
+    -- counted in and counted out: nothing else on this island can take an item, so
+    -- whatever went on and is no longer here was thrown away. Counting rather than
+    -- comparing two later moments matters, because the belt jams after losing only its
+    -- first item or two and then sits there looking settled.
+    local belt = island()
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
     after_ticks(world.FEED + 30 + world.SETTLE * 4, function()
-      local now = world.on_belts({ belt }) + world.loose()
-      assert.is_true(now >= held,
-        ("%d items became %d: what could not be put down was thrown away")
-          :format(held, now))
+      assert.is_true(put > 0, "nothing got onto the belt at all")
+      assert.are.equal(put, still_here(belt),
+        ("%d items went onto the belt and %d are left"):format(put, still_here(belt)))
     end)
   end)
 end)

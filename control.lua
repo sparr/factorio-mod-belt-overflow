@@ -432,76 +432,84 @@ local function onTick(event)
                   -- named rather than left to its default because it is the whole point:
                   -- an overflow landing on the belt beside it is the havoc this mod is
                   -- for, not an accident to be tidied away.
-                  -- Aimed over the side of a space platform? Then it goes over the
-                  -- side. Spilling would not: it looks outward for somewhere it can put
-                  -- the item and drops it back on the floor a few tiles in, which is not
-                  -- what happens to anything else that goes over an edge. eject_item is
-                  -- what the inserters themselves use, and the item drifts away and is
-                  -- gone. Asked of the tile rather than by name, so anything that is a
-                  -- hole in the world counts; a hole that is not on a platform simply
-                  -- takes the item, there being nothing to eject it with.
-                  local landed = false
-                  local aimed_at = entity.surface.get_tile(spill_pos[1], spill_pos[2])
-                  if aimed_at.valid and aimed_at.collides_with("empty_space") then
-                    local platform = entity.surface.platform
-                    if platform then
-                      local away = rotate_pos({0,-1},dir)
-                      platform.eject_item(itemstack, spill_pos, {away.pos[1], away.pos[2]})
+                  -- Taken off the belt first, and put back if nothing will have it.
+                  -- The other way round -- place it, then take it off -- can hand out an
+                  -- item the belt never gave up, if the taking fails after the placing
+                  -- succeeded, and an overflowing belt that quietly mints items is worse
+                  -- than one that quietly eats them.
+                  local taken = tl.remove_item(itemstack)
+                  if taken > 0 then
+                    itemstack.count = taken
+                    local placed = false
+
+                    -- Aimed over the side of a space platform? Then it goes over the side.
+                    -- Spilling would not: it looks outward for somewhere it can put the
+                    -- item and drops it back on the floor a few tiles in, which is not
+                    -- what happens to anything else that goes over an edge. eject_item is
+                    -- what the inserters themselves use, and the item drifts away and is
+                    -- gone. Asked of the tile rather than by name, so anything that is a
+                    -- hole in the world counts; a hole that is not on a platform simply
+                    -- takes the item, there being nothing to eject it with.
+                    local aimed_at = entity.surface.get_tile(spill_pos[1], spill_pos[2])
+                    if aimed_at.valid and aimed_at.collides_with("empty_space") then
+                      local platform = entity.surface.platform
+                      if platform then
+                        local away = rotate_pos({0,-1},dir)
+                        platform.eject_item(itemstack, spill_pos,
+                          {away.pos[1], away.pos[2]})
+                      end
+                      placed = true
                     end
-                    landed = true
+
+                    -- Adding to the pile this belt made last time, rather than starting a
+                    -- new one, is what keeps the ground from filling up with single items.
+                    -- No searching: each terminal belt remembers the one pile it made, per
+                    -- line, and tops it up until it will hold no more. When it is gone, or
+                    -- full, or holding something else, the next spill starts a new one.
+                    -- That is a validity check and two comparisons, not a hunt for the
+                    -- nearest pile that still has room.
+                    terminal_belt.piles = terminal_belt.piles or {}
+                    local pile = not placed and terminal_belt.piles[line]
+                    if pile and pile.valid then
+                      local heap = pile.stack
+                      if heap.valid_for_read and heap.name == itemstack.name
+                          and heap.quality.name == (itemstack.quality or "normal")
+                          and heap.count + itemstack.count <= heap.prototype.stack_size then
+                        heap.count = heap.count + itemstack.count
+                        placed = true
+                      end
+                    end
+
+                    if not placed then
+                      local before = tl.get_item_count()
+                      local made = entity.surface.spill_item_stack{
+                        position = spill_pos,
+                        stack = itemstack,
+                        enable_looted = false,
+                        allow_belts = true,
+                        drop_full_stack = true,
+                      }
+                      if made[1] then terminal_belt.piles[line] = made[1] end
+                      -- spilling makes an entity when the item lands on the ground and
+                      -- nothing when it lands on a belt, so an empty answer means either a
+                      -- belt took it or nothing did: ask whether this line grew because
+                      -- the item went back onto it, and whether a belt stands where it was
+                      -- aimed
+                      placed = #made > 0
+                        or tl.get_item_count() > before
+                        or entity.surface.find_entities_filtered{
+                          position = spill_pos, radius = 0.4, limit = 1,
+                          type = {"transport-belt","underground-belt","splitter",
+                                  "linked-belt"},
+                        }[1] ~= nil
+                    end
+
+                    if not placed then
+                      -- nothing would take it, so it goes back where it came from
+                      tl.insert_at_back(itemstack)
+                    end
                   end
 
-                  -- Adding to the pile this belt made last time, rather than starting
-                  -- a new one, is what keeps the ground from filling up with single items.
-                  -- No searching: each terminal belt remembers the one pile it made, per
-                  -- line, and tops it up until it will hold no more. When it is gone, or
-                  -- full, or holding something else, the next spill starts a new one. That
-                  -- is a validity check and two comparisons, not a hunt for the nearest
-                  -- pile that still has room.
-                  terminal_belt.piles = terminal_belt.piles or {}
-                  local pile = not landed and terminal_belt.piles[line]
-                  if pile and pile.valid then
-                    local heap = pile.stack
-                    if heap.valid_for_read and heap.name == itemstack.name
-                        and heap.quality.name == (itemstack.quality or "normal")
-                        and heap.count + itemstack.count <= heap.prototype.stack_size then
-                      heap.count = heap.count + itemstack.count
-                      landed = true
-                    end
-                  end
-
-                  local before = tl.get_item_count()
-                  local made = not landed and entity.surface.spill_item_stack{
-                    position = spill_pos,
-                    stack = itemstack,
-                    enable_looted = false,
-                    allow_belts = true,
-                    drop_full_stack = true,
-                  } or {}
-                  if made[1] then terminal_belt.piles[line] = made[1] end
-                  -- Did it go anywhere? Spilling makes an entity when the item lands on
-                  -- the ground and nothing when it lands on a belt, so an empty answer
-                  -- means either a belt took it or nothing did. Three things are asked in
-                  -- turn, cheapest first: did anything land, did this very line grow
-                  -- because the item was put back on it, and is there a belt where it was
-                  -- aimed.
-                  --
-                  -- Nothing takes it at the edge of a space platform, where there is only
-                  -- empty space, and nothing takes it in a tight factory where every tile
-                  -- within reach is already taken up. An item nothing will take has to
-                  -- stay on the belt. A jammed belt is a nuisance; an item that stops
-                  -- existing is a hole in the factory.
-                  landed = landed or #made > 0
-                    or tl.get_item_count() > before
-                  if not landed then
-                    landed = entity.surface.find_entities_filtered{
-                      position = spill_pos, radius = 0.4, limit = 1,
-                      type = {"transport-belt","underground-belt","splitter","linked-belt"},
-                    }[1] ~= nil
-                  end
-                if landed then
-                  tl.remove_item(itemstack)
-                end
               end
             end
           end
@@ -836,6 +844,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.lifecycle",
     "test.ft.surfaces",
     "test.ft.nowhere",
+    "test.ft.piles",
   }, {
     load_luassert = true,
     game_speed = 100,

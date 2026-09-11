@@ -680,6 +680,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.nowhere",
     "test.ft.piles",
     "test.ft.stacking",
+    "test.ft.platforms",
   }, {
     load_luassert = true,
     game_speed = 100,

@@ -8,6 +8,7 @@
 #
 # BO_FACTORIO   the game binary, if it is not where Steam puts it here
 # BO_FT_DATA    the throwaway data directory the run happens in
+# BO_SPACE_AGE  set to 1 to run with Space Age on, which the space platform tests need
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -32,8 +33,21 @@ fi
 mkdir -p "$data/mods"
 ln -sfn "$root/test/ft/bo-tests" "$data/mods/bo-tests"
 
+# The tests that build a space platform cannot run without Space Age, and the rest of the
+# suite is happier without it: a vanilla game is the smaller world and the one most players
+# are in. Switched on by asking rather than by default, and the platform tests stand aside
+# when it is off.
+sa_args=()
+if [[ "${BO_SPACE_AGE:-0}" == "1" ]]; then
+    # --mods takes a list, and a list has to be closed with -- before any test filter
+    # bo-tests is named again because --mods replaces the list in factorio-test.json
+    # rather than adding to it, and without it nothing registers any tests at all
+    sa_args=(--mods bo-tests space-age quality elevated-rails recycler --)
+fi
+
 exec node_modules/.bin/factorio-test run \
     --factorio-path "$factorio" \
     --data-directory "$data" \
     --output-file "$data/results.json" \
+    ${sa_args[@]+"${sa_args[@]}"} \
     "$@"

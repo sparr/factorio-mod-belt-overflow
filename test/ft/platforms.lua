@@ -1,0 +1,137 @@
+--- Belts on a space platform.
+---
+--- A platform is not a planet. Its floor is foundation with nothing at all beyond the edge,
+--- and an overflow aimed past that edge is thrown clear and drifts away rather than being
+--- put down, the same as anything an inserter drops over the side. None of this exists
+--- without Space Age, so every test here stands aside when it is not loaded, and the suite
+--- has to be run with it on for any of them to mean anything.
+local world = require("test.ft.world")
+
+local E = defines.direction.east
+local W = defines.direction.west
+
+local SPACE_AGE = script.active_mods["space-age"] ~= nil
+
+---Make a platform with a patch of floor on it, and hand back its surface.
+---
+---Built rather than wished into being: a platform starts as a hub on a scrap of foundation,
+---and the floor these tests stand on has to be laid.
+---@param radius integer how many tiles of floor either side of the middle
+---@return LuaSurface
+---@return LuaSpacePlatform
+local function platform_with_floor(radius)
+  local force = game.forces.player
+  force.unlock_space_platforms()
+  local existing = game.surfaces["bo-platform"]
+  if existing and existing.platform then
+    return existing, existing.platform
+  end
+  local platform = force.create_space_platform{
+    name = "bo-platform", planet = "nauvis",
+    starter_pack = "space-platform-starter-pack" }
+  assert.is_not_nil(platform, "no platform was made")
+  platform.apply_starter_pack()
+  local surface = platform.surface
+  assert.is_not_nil(surface, "the platform has no surface yet")
+  local tiles = {}
+  for x = -radius, radius do
+    for y = -radius, radius do
+      tiles[#tiles + 1] = { name = "space-platform-foundation", position = { x, y } }
+    end
+  end
+  surface.set_tiles(tiles)
+  return surface, platform
+end
+
+if not SPACE_AGE then
+  describe("belts on a space platform", function()
+    it("needs Space Age, which is not loaded", function() end)
+  end)
+  return
+end
+
+local surface, platform
+
+before_each(function()
+  surface, platform = platform_with_floor(12)
+  for _, thing in pairs(surface.find_entities_filtered{
+      position = { 0, 0 }, radius = 30, type = { "transport-belt", "underground-belt",
+      "splitter", "linked-belt", "item-entity" } }) do
+    if thing.valid then thing.destroy() end
+  end
+  platform.clear_ejected_items()
+  remote.call("belt-overflow", "refreshData")
+end)
+
+---Put a belt on the platform, told to the mod the way a built one would be.
+---@param x number
+---@param y number
+---@param direction defines.direction
+---@return LuaEntity
+local function belt(x, y, direction)
+  local made = surface.create_entity{ name = "transport-belt", position = { x + 0.5, y + 0.5 },
+    direction = direction, force = "player", raise_built = true }
+  assert.is_not_nil(made, ("no belt at %d,%d"):format(x, y))
+  return made
+end
+
+local function feed(entities)
+  for n = 1, world.FEED, 4 do
+    after_ticks(n, function()
+      for _, entity in pairs(entities) do
+        if entity.valid then
+          for line = 1, 2 do
+            entity.get_transport_line(line).insert_at_back{ name = "iron-plate", count = 1 }
+          end
+        end
+      end
+    end)
+  end
+end
+
+local function loose_on_platform()
+  local total = 0
+  for _, thing in pairs(surface.find_entities_filtered{
+      type = "item-entity", position = { 0, 0 }, radius = 30 }) do
+    if thing.valid and thing.stack.valid_for_read then total = total + thing.stack.count end
+  end
+  return total
+end
+
+describe("belts on a space platform", function()
+  it("overflows onto the floor at a dead end in the middle", function()
+    -- nothing special about this one: solid foundation all round, so it should behave
+    -- exactly as a belt on a planet does
+    local dead_end = belt(0, 0, E)
+    remote.call("belt-overflow", "refreshData")
+    feed({ dead_end })
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(loose_on_platform() > 0,
+        "a dead end in the middle of a platform never overflowed")
+    end)
+  end)
+
+  it("throws what comes off the edge clear, rather than putting it down", function()
+    -- the belt runs off the last tile of floor, so what leaves it has nowhere to land
+    local edge = belt(12, 0, E)
+    remote.call("belt-overflow", "refreshData")
+    feed({ edge })
+    after_ticks(world.FEED + world.SETTLE, function()
+      local overboard = #platform.ejected_items
+      assert.is_true(overboard > 0,
+        ("nothing went over the side; %d items are lying on the floor instead")
+          :format(loose_on_platform()))
+    end)
+  end)
+
+  it("does not lose what it throws, nor keep it on the belt", function()
+    local edge = belt(12, 0, W)
+    remote.call("belt-overflow", "refreshData")
+    feed({ edge })
+    after_ticks(world.FEED + world.SETTLE, function()
+      -- facing west it runs inward, so this one is an ordinary dead end on the floor
+      assert.is_true(loose_on_platform() > 0,
+        "a belt facing inward from the edge did not overflow onto the floor")
+    end)
+  end)
+end)

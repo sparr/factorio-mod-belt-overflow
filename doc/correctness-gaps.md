@@ -1,37 +1,27 @@
 # What this mod still gets wrong
 
-Written 2026-09-11, against `487fdfe`. Every entry says what the gap is, what has to happen
+Written 2026-09-11, against `89f7df9`. Every entry says what the gap is, what has to happen
 to hit it, how long it lasts, and what would close it. Anything fixed stops being a gap and
 leaves this file, so a stale entry here is itself a bug.
 
 The mod works in two halves, and every gap belongs to one of them:
 
 - **the registry** — which belts might be dead ends, worked out when something changes near
-  a belt and when the whole map is read
+  a belt, when a slice of the map is read in the background, and when the whole map is read
 - **the reading** — whether a watched belt is being held up, asked of its front item once
   every time the belt could have brought one item length along
 
 A gap is either *the registry not hearing about a change*, or *the reading being late*.
 
-**"Until the map is read again" is not much of a reassurance.** The whole map is read when
-the mod is added to a save, when the mod set or a mod version changes, and whenever somebody
-asks for it:
+**Everything here is bounded at one minute.** The mod reads the map again of its own accord,
+a slice each tick, and undertakes to get all the way round within a minute however large the
+map is: a larger map is walked in larger strides, not more often. So every gap below that
+the events cannot close is a delay of up to a minute rather than a state the save stays in.
 
-```
-/c remote.call("belt-overflow", "refreshData")
-```
-
-There is no periodic rescan. A player who installs this mod and then leaves their mods alone
-gets another one only by typing that, which also turns their achievements off, and which
-they have no reason to know about unless something has visibly gone wrong. So every gap
-below that ends in "waits for the map to be read again" means, for most saves, *waits until
-somebody notices and asks* -- and what saves it in practice is the other half of the
-sentence, that building or removing anything near the belt puts it right. A belt in the
-middle of a factory nobody touches again gets neither.
-
-A mod that does something the events do not describe -- builds a belt silently, or wires one
-to a circuit -- can put this mod straight afterwards without the whole map being read, by
-naming the spot or the chunk it changed. The README says how.
+The whole map is also read outright when the mod is added to a save and when the mod set or
+a mod version changes, and a mod that does something the events do not describe — builds a
+belt silently, or wires one to a circuit — can put this mod straight at once rather than
+waiting out the minute, by naming the spot or the chunk it changed. The README says how.
 
 ## Delays, by design
 
@@ -45,8 +35,22 @@ each reading that finds nothing, up to once a second.
 **Duration:** bounded at 60 ticks. A belt carrying anything at all is never left this long,
 because that would leave surplus on it and back the line up further than it should.
 
-**Deliberate.** This is the one delay accepted as the price of not reading nine thousand
-lanes a tick.
+**Deliberate.** This is part of the price of not reading nine thousand lanes a tick.
+
+### A belt that jams is left up to a second before the first stack comes off
+
+**Trigger:** a watched belt that has shed nothing lately jams. Belts that have shed something
+within the last second are read on their own beat every tick; the rest are read a slice at a
+time, and the whole watch list is walked within a second.
+
+**Effect:** up to a second between a belt jamming and the first stack coming off it.
+
+**Duration:** bounded at 60 ticks. Nothing beyond that: the reading that finds it puts it
+back on the short list, where it is read on its own beat and sheds at the rate the line
+behind it delivers, so the delay is in noticing and never in the rate.
+
+**Deliberate.** It is what makes the cost of watching a map depend on how often the list may
+be walked rather than on how long the list is.
 
 ### A reading is put off while the front item still has ground to cover
 
@@ -63,15 +67,14 @@ is kept, so the reading that does happen acts on the whole stretch.
 ### A script that builds or destroys without saying so
 
 **Trigger:** another mod calling `create_entity` or `destroy` without `raise_built` or
-`raise_destroy`. Six tests in `lifecycle.lua` record this and are red on purpose.
+`raise_destroy`.
 
-**Effect:** a belt built this way is never watched, so it never overflows. A belt destroyed
+**Effect:** a belt built this way is not watched, so it does not overflow. A belt destroyed
 this way leaves the belt behind it believing it still has somewhere to go.
 
-**Duration:** until something else changes nearby, or the map is read again.
-
-**Would close it:** nothing available. There is no event, and the mod cannot be told about
-something that chose not to say anything. A rolling rescan would bound it to one sweep.
+**Duration:** until something else changes nearby, or the background reading of the map
+reaches that chunk, whichever comes first. At most a minute. Six tests in `lifecycle.lua`
+cover both directions and wait exactly that long.
 
 ### A belt becoming controlled by a circuit
 
@@ -90,17 +93,21 @@ causes the belts feeding it to be looked at again.
 - anything else that arrives at a set condition without one of those three moments
 
 **Effect:** the belts feeding it are not dead ends as far as the mod knows. When the circuit
-stops that belt, they back up in silence and nothing is ever shed.
+stops that belt, they back up in silence and nothing is shed.
 
-**Duration:** until something is built or removed near them, or the map is read again —
-which, per the note above, may be never.
+**Duration:** until something is built or removed near them, or the background reading of the
+map reaches that chunk. At most a minute. A test in `circuits.lua` connects a wire with
+nothing raised at all and waits for it.
 
 **How sure are we of the part that works:** the copy-paste path has a test. The window path
 cannot be tested, because `on_gui_closed` is one of the events a script is not allowed to
 raise, so it is believed rather than demonstrated. The blueprint path is untested too, since
-it wants a player holding a blueprint.
+it wants a player holding a blueprint. What catches all of them in the end is the background
+reading of the map, which is tested.
 
-**Would close it:** only a rescan, rolling or otherwise. There is nothing to listen to.
+**A circuit condition stops one belt, not a run.** A test in `circuits.lua` wires one belt in
+the middle of seven and finds the other six still working and items still moving past it, so
+treating each belt separately is right.
 
 ### A script changing a belt's direction, or connecting a linked belt pair
 
@@ -109,7 +116,8 @@ rotating or flipping a belt is heard; a script doing the same silently is not.
 
 **Effect:** what feeds what changes without the registry being told.
 
-**Duration:** until something near it changes, or the map is read again.
+**Duration:** until something near it changes, or the background reading of the map reaches
+that chunk. At most a minute.
 
 ## The reading being wrong
 

@@ -164,3 +164,76 @@ describe("a belt wired up after the mod has already looked at the line", functio
   end)
 end)
 
+describe("a circuit condition", function()
+  it("stops the belt it is wired to and no other", function()
+    -- Worth knowing rather than assuming, because the mod treats every belt separately: if
+    -- one condition stopped a whole run, a great deal of that would be wrong.
+    local run = {}
+    for n = 0, 6 do run[#run + 1] = world.place("transport-belt", n, 0, E) end
+    local wired = run[4]
+    local behaviour = wired.get_or_create_control_behavior()
+    --[[@cast behaviour LuaTransportBeltControlBehavior]]
+    behaviour.circuit_enable_disable = true
+    behaviour.circuit_condition = { comparator = "=",
+      first_signal = { type = "virtual", name = "signal-A" }, constant = 1 }
+    local source = world.place("constant-combinator", 3, 2, defines.direction.north)
+    wired.get_wire_connector(defines.wire_connector_id.circuit_red, true)
+      .connect_to(source.get_wire_connector(defines.wire_connector_id.circuit_red, true))
+    world.refresh()
+    world.feed(run)
+    after_ticks(120, function()
+      for index, belt in ipairs(run) do
+        if belt == wired then
+          assert.are.equal(defines.entity_status.disabled_by_control_behavior, belt.status,
+            "the wired belt was not stopped")
+        else
+          assert.are.equal(defines.entity_status.working, belt.status,
+            ("the belt at %d stopped as well, so one condition stops more than one belt")
+              :format(index - 1))
+        end
+      end
+      -- and things still move along the part of the line past it
+      assert.is_true(world.on_belts({ run[7] }) > 0,
+        "nothing reached the far end, so the whole line had stopped")
+    end)
+  end)
+end)
+
+describe("a belt wired up with nothing raised at all", function()
+  it("is found when the mod next reads the map", function()
+    -- Connecting a wire raises no event, and neither does setting a condition. The window
+    -- closing and a setting being pasted are heard, but a script that does it directly is
+    -- not, and there is nothing in the game that could be listened for instead. What finds
+    -- it is the mod walking the map in the background, which it undertakes to get all the
+    -- way round within a minute.
+    local belts = {}
+    for n = 0, 6 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    world.refresh()
+    local feeding = belts[4]
+    assert.is_nil(storage.terminal_belts[feeding.unit_number],
+      "a belt in the middle of a working line was already being watched")
+
+    local last = belts[5]
+    local behaviour = last.get_or_create_control_behavior()
+    --[[@cast behaviour LuaTransportBeltControlBehavior]]
+    behaviour.circuit_enable_disable = true
+    behaviour.circuit_condition = { comparator = "=",
+      first_signal = { type = "virtual", name = "signal-A" }, constant = 1 }
+    local source = world.place("constant-combinator", 0, 2, E)
+    last.get_wire_connector(defines.wire_connector_id.circuit_red, true)
+      .connect_to(source.get_wire_connector(defines.wire_connector_id.circuit_red, true))
+    -- and nothing is said about any of that
+    assert.is_nil(storage.terminal_belts[feeding.unit_number],
+      "the mod somehow heard a wire being connected")
+
+    world.feed(belts)
+    after_ticks(world.FEED + world.SETTLE + world.RESCAN, function()
+      assert.are.equal(defines.entity_status.disabled_by_control_behavior, last.status,
+        "the belt was not actually switched off, so the rest proves nothing")
+      assert.is_not_nil(storage.terminal_belts[feeding.unit_number],
+        "reading the map again did not find the belt feeding a switched off one")
+      assert.is_true(world.loose_near(4, 0, 0.9) > 0,
+        "nothing came off the belt feeding one that had been switched off")
+    end)
+  end)
+end)

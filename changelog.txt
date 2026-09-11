@@ -12,6 +12,8 @@ Version: 2.1.2
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - An overflow on a space platform with no floor left to put it on goes over the nearest edge rather than staying on the belt
     - Overflowing items can be made to gather into a pile rather than scattering one by one, which fills the ground beside a belt up more slowly. Off unless you ask for it
+    - The mod reads the map again in the background, all the way round within a minute however large the map is. A belt changed by something that reports nothing, such as another mod building or removing one silently or a wire being connected, starts overflowing on its own instead of waiting for somebody to build something nearby
+    - What the mod costs no longer grows with how many belts are on the map. Belts that have shed something lately are watched closely and the rest are looked at in turn, so a belt that jams may take up to a second to start overflowing and sheds everything the line behind it brings from then on
   Bugfixes:
     - Fixed belts on one planet or platform being taken for the belts at the same coordinates on another, which left some dead ends never overflowing
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed
@@ -24,7 +26,8 @@ Version: 2.1.2
     - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
     - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
   Info:
-    - A belt that a circuit may switch off is noticed when its window is closed, when settings are pasted onto it, or when a blueprint is stamped over it. Nothing reports a wire being connected, so a belt wired up by another mod with none of those happening is missed until something near it changes
+    - A belt that a circuit may switch off is noticed when its window is closed, when settings are pasted onto it, or when a blueprint is stamped over it. Nothing in the game reports a wire being connected at all, so a belt wired up with none of those happening waits for the mod to read that part of the map again
+    - A circuit condition stops the one belt it is wired to, not the run it stands in
     - Much of how the mod works out where a belt ends, and where what comes off it lands, is now asked of the game rather than worked out from the map around each belt
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1

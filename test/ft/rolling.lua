@@ -1,0 +1,81 @@
+--- Spreading the looks out.
+---
+--- The mod does not look at every belt it is watching every tick. Belts that have shed
+--- something lately are read on their own beat, and the rest are read a slice at a time,
+--- so that what watching a map costs is set by how often the whole list may be walked
+--- rather than by how long the list is.
+---
+--- What that must not cost is any belt's turn. These build more dead ends than the slice
+--- holds and ask that every one of them is emptied, and that one that jams long after the
+--- mod has settled down is picked up as readily as one that was jammed from the start.
+local world = require("test.ft.world")
+
+local E = defines.direction.east
+
+before_each(world.clear)
+after_each(world.clear)
+
+---A row of short dead ends, each far enough from the next to have its own patch of ground.
+---@param count integer
+---@return LuaEntity[][] runs
+local function dead_ends(count)
+  local runs = {}
+  for n = 1, count do
+    local y = n * 3
+    local run = {}
+    for x = 0, 2 do run[#run + 1] = world.place("transport-belt", x, y, E) end
+    runs[#runs + 1] = run
+  end
+  world.refresh()
+  return runs
+end
+
+describe("a map with more dead ends than one look covers", function()
+  it("empties every one of them, not the first few", function()
+    local runs = dead_ends(24)
+    for _, run in ipairs(runs) do world.feed(run) end
+    after_ticks(world.FEED + world.SETTLE, function()
+      local quiet = {}
+      for n = 1, #runs do
+        if world.loose_near(3, n * 3, 1.2) == 0 then quiet[#quiet + 1] = n end
+      end
+      assert.are.equal(0, #quiet,
+        ("%d of %d dead ends never shed anything, the first being number %s"):format(
+          #quiet, #runs, tostring(quiet[1])))
+    end)
+  end)
+end)
+
+describe("a belt that jams long after the mod has settled down", function()
+  it("is picked up all the same", function()
+    -- The far end takes everything to begin with, so this belt is watched but has nothing
+    -- to do for hundreds of ticks and has long since dropped off whatever list the busy
+    -- ones are kept on. Then the chest fills, the loader stops taking, and it has to come
+    -- back to it.
+    local run = {}
+    for x = 0, 4 do run[#run + 1] = world.place("transport-belt", x, 0, E) end
+    world.loader("loader-1x1", 5, 0, E, "input")
+    local chest = world.chest(6, 0)
+    world.refresh()
+    local inventory = chest.get_inventory(defines.inventory.chest)
+    --[[@cast inventory LuaInventory]]
+    -- one slot, so it fills while the test is still young and stays full afterwards
+    inventory.set_bar(2)
+
+    local FLOWING = 300
+    local JAMMED = 900
+    for n = 1, JAMMED, 4 do
+      after_ticks(n, function() world.fill(run) end)
+    end
+    after_ticks(FLOWING, function()
+      assert.is_false(inventory.is_full(), "the chest filled sooner than this test expects")
+      assert.are.equal(0, world.loose(),
+        "something came off a belt whose far end was taking everything")
+    end)
+    after_ticks(JAMMED + world.SETTLE, function()
+      assert.is_true(inventory.is_full(), "the chest never filled, so the belt never jammed")
+      assert.is_true(world.loose() > 0,
+        "the belt jammed long after the mod had settled down and it never came back to it")
+    end)
+  end)
+end)

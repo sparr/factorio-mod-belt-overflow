@@ -77,7 +77,10 @@ local WAYS_IN = {
     name = "a script builds it without saying so",
     -- create_entity with no raise_built tells nobody, so there is nothing for the mod to
     -- hear. Whether that is the mod's problem or the other script's is a fair question,
-    -- but a belt that sits there full and never spills is the same either way.
+    -- but a belt that sits there full and never spills is the same either way. What finds
+    -- it is the mod reading the map again in the background, so this one is given the time
+    -- that takes and no more.
+    silent = true,
     build = conjure,
   },
   {
@@ -120,7 +123,7 @@ for _, way in ipairs(WAYS_IN) do
         local built = world.belts()
         assert.is_true(#built > 0, "nothing was built at all")
         world.feed(built)
-        after_ticks(world.FEED + world.SETTLE, function()
+        after_ticks(world.FEED + world.SETTLE + (way.silent and world.RESCAN or 0), function()
           assert.is_true(world.loose() > 0,
             "the mod never noticed the belt, so nothing came off the end of it")
         end)
@@ -227,6 +230,8 @@ local WAYS_OUT = {
   },
   {
     name = "a script destroys it without saying so",
+    -- nothing is raised, so nothing but the background reading of the map will find it
+    silent = true,
     take = function(gate) gate.destroy() end,
   },
 }
@@ -238,7 +243,7 @@ for _, way in ipairs(WAYS_OUT) do
         local feeding, gate = line_with_a_gate(ahead)
         way.take(gate)
         world.feed(feeding)
-        after_ticks(world.FEED + world.SETTLE, function()
+        after_ticks(world.FEED + world.SETTLE + (way.silent and world.RESCAN or 0), function()
           assert.is_true(world.loose_near(2, 0, 1.6) > 0,
             "the belt behind it kept its items, so the mod still thinks there is "
             .. "something ahead")

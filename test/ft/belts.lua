@@ -138,3 +138,27 @@ describe("a belt loop", function()
     end)
   end)
 end)
+
+describe("a belt with one thing on it, a long way from the end", function()
+  it("still spills it when it gets there", function()
+    -- The mod skips looking at a belt until its front item could have reached the end: a
+    -- belt cannot carry something faster than it carries it, so there is nothing to find
+    -- before then. What must not happen is the skipping outlasting the arrival.
+    local run = {}
+    for n = 0, 7 do run[#run + 1] = world.place("transport-belt", n, 0, E) end
+    world.refresh()
+    -- one item, at the back of the run, with eight tiles to cross
+    run[1].get_transport_line(1).insert_at_back{ name = "iron-plate", count = 1 }
+    after_ticks(world.POLL * 2, function()
+      assert.are.equal(0, world.loose(),
+        "something came off while the item was still on its way")
+    end)
+    -- eight tiles at a thirty-second of a tile a tick is 256 ticks, and then it has to be
+    -- noticed
+    after_ticks(400, function()
+      assert.is_true(world.loose() > 0,
+        "an item that reached the end of a long run was never spilled")
+    end)
+  end)
+end)
+

@@ -10,6 +10,7 @@
 ---@field interval? integer how many ticks between looks at this belt
 ---@field speed? number how far this belt carries an item in a tick
 ---@field quiet? integer how many readings in a row found nothing to do here
+---@field defer? uint the tick before which nothing on this belt can have reached the end
 ---@field trusted? { [integer]: integer } how many times running a lane has been taken at
 ---its word about still being full
 ---@field metered? boolean whether anything downstream could set this belt's pace
@@ -510,6 +511,13 @@ local function onTick(event)
         local step = interval and ((event.tick - unit_number) % interval) or nil
         if interval == nil then
           cleartermbelt(unit_number)
+        elseif terminal_belt.defer and event.tick < terminal_belt.defer then
+          -- The front item was last seen with ground to cover, and a belt cannot carry it
+          -- faster than it carries it. Until it could have reached the end there is nothing
+          -- to find, so there is no sense in looking. A reading that is skipped this way
+          -- leaves no front item written down, so the next one starts a fresh pair rather
+          -- than comparing against something stale.
+          terminal_belt.heads = nil
         elseif step < 2 and not terminal_belt.entity.valid then
           cleartermbelt(unit_number)
         elseif step < 2 and terminal_belt.entity.status ~= SWITCHED_OFF then
@@ -820,8 +828,25 @@ local function onTick(event)
           if comparing then
             if busy then
               terminal_belt.quiet = nil
+              terminal_belt.defer = nil
             else
               terminal_belt.quiet = math.min(6, (terminal_belt.quiet or 0) + 1)
+              -- Nothing was held up, so the soonest anything can be is when the nearest
+              -- front item reaches the end of its lane. An item length of margin, since
+              -- where a lane stops its items depends on what is stopping them, and never
+              -- longer than a belt is left alone anyway.
+              local soonest
+              for j = 1, #terminal_belt.lines do
+                local at = terminal_belt.heads and terminal_belt.heads[terminal_belt.lines[j]]
+                if at == nil then soonest = nil break end
+                local ticks = (at - ITEM_SPACING) / (terminal_belt.speed or 1)
+                if soonest == nil or ticks < soonest then soonest = ticks end
+              end
+              if soonest and soonest > 1 then
+                terminal_belt.defer = event.tick + math.min(QUIET_CAP, math.floor(soonest))
+              else
+                terminal_belt.defer = nil
+              end
             end
           end
         end

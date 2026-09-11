@@ -292,16 +292,39 @@ function world.loose_near(dx, dy, radius)
   return total
 end
 
+---Every mark the mod has drawn, and where each one sits.
+---
+---Asked of the engine rather than found by searching the map: a mark is a drawing, not an
+---entity, so there is nothing on the map to find. Each is drawn over the belt it belongs
+---to, so where it is is where that belt is.
+---@return { object: LuaRenderObject, position: MapPosition }[]
+function world.indicator_marks()
+  local marks = {}
+  for _, object in pairs(rendering.get_all_objects("belt-overflow")) do
+    if object.valid then
+      local target = object.target
+      local belt = target and target.entity
+      if belt and belt.valid then
+        marks[#marks + 1] = { object = object, position = belt.position }
+      end
+    end
+  end
+  return marks
+end
+
 ---How many overflow indicators are drawn near one spot.
 ---@param dx number
 ---@param dy number
 ---@param radius number
 ---@return integer
 function world.indicators_near(dx, dy, radius)
-  return #world.surface().find_entities_filtered{
-    name = { "belt-overflow-indicator", "belt-overflow-indicator-wide",
-             "belt-overflow-indicator-tall" },
-    position = world.at(dx, dy), radius = radius }
+  local spot = world.at(dx, dy)
+  local near = 0
+  for _, mark in pairs(world.indicator_marks()) do
+    local ex, ey = mark.position.x - spot.x, mark.position.y - spot.y
+    if (ex * ex) + (ey * ey) <= radius * radius then near = near + 1 end
+  end
+  return near
 end
 
 ---Everything still riding on the given entities.
@@ -323,10 +346,7 @@ end
 ---How many overflow indicators are drawn.
 ---@return integer
 function world.indicators()
-  return #world.surface().find_entities_filtered{
-    name = { "belt-overflow-indicator", "belt-overflow-indicator-wide",
-             "belt-overflow-indicator-tall" },
-    position = world.ORIGIN, radius = 40 }
+  return #world.indicator_marks()
 end
 
 return world

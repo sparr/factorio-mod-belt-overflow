@@ -2,7 +2,7 @@
 ---@alias BeltLikeEntity LuaEntity.TransportBelt|LuaEntity.UndergroundBelt|LuaEntity.Splitter|LuaEntity.LinkedBelt|LuaEntity.TransportBeltConnectable|LuaEntity.Ghost
 
 ---@class TerminalBelt
----@field indicator? LuaEntity UI indicator rendered on top of a belt
+---@field indicator? uint64 the id of the mark drawn over this belt, if any
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
 
@@ -178,6 +178,52 @@ local function terminal_belt_lines(args)
   return NO_LINES
 end
 
+---Draw a mark over a belt that might overflow, if the setting is on.
+---
+---A drawing rather than an entity. It is not on the map at all: nothing can walk into it,
+---no other mod's search of the map will turn it up, no deconstruction planner will find it,
+---and the game need not think about it while it is off screen. Better still, the engine
+---ties it to the belt and takes it away when the belt goes, so there is no longer any such
+---thing as a mark left behind -- which is what the old ones needed a second walk of the
+---whole map to tidy up.
+---@param entity BeltLikeEntity The entity to draw a mark over
+---@return uint64? The id of what was drawn, or nil if marks are switched off
+local function create_indicator(entity)
+  if not settings.global['belt_overflow_draw_indicators'].value then return nil end
+  local sprite, orientation = "belt-overflow-indicator", 0
+  if entity.type == "splitter" then
+    -- a splitter is two tiles across the way it faces, and a drawing can be turned where
+    -- an entity could not, so one wide mark serves both ways round
+    sprite = "belt-overflow-indicator-wide"
+    if (entity.direction % S) ~= 0 then orientation = 0.25 end
+  end
+  return rendering.draw_sprite{
+    sprite = sprite,
+    orientation = orientation,
+    target = entity,
+    surface = entity.surface,
+    render_layer = "wires",
+  }.id
+end
+
+---Take away a mark, if it is still there.
+---
+---It may well not be: the engine destroys it along with the belt it was drawn over, which
+---is the common way for one to end.
+---@param id uint64?
+local function destroy_indicator(id)
+  if id then
+    local object = rendering.get_object_by_id(id)
+    if object then object.destroy() end
+  end
+end
+
+---Everything this mod has drawn, whichever version of it did the drawing.
+---@return LuaRenderObject[]
+local function all_indicators()
+  return rendering.get_all_objects("belt-overflow")
+end
+
 ---Forget a terminal belt.
 ---
 ---Keyed by surface as well as position: every planet and every space platform has its own
@@ -196,7 +242,7 @@ end
 local function cleartermbelt(unit_number)
   local record = storage.terminal_belts[unit_number]
   if record then
-    if record.indicator and record.indicator.valid then record.indicator.destroy() end
+    destroy_indicator(record.indicator)
     storage.terminal_belts[unit_number] = nil
   end
 end
@@ -387,28 +433,6 @@ local function onTick(event)
   end
 end
 
----Create an indicator entity to render above a given entity, if the indicator option is enabled
----@param entity BeltLikeEntity The entity to create an indicator above
----@return LuaEntity|nil The created indicator entity, or nil if none was created
-local function create_indicator(entity)
-  if settings.global['belt_overflow_draw_indicators'].value then
-    local indicator_entity_name = "belt-overflow-indicator"
-    if entity.type == "splitter" then
-      -- north or south, so the splitter lies across the east-west axis
-      if (entity.direction%S)==0 then
-        indicator_entity_name = indicator_entity_name .. "-wide"
-      else
-        indicator_entity_name = indicator_entity_name .. "-tall"
-      end
-    end
-    return entity.surface.create_entity{
-              name = indicator_entity_name,
-              position = entity.position
-            }
-  end
-  return nil
-end
-
 ---@class EntityToIgnore
 ---@field entity_to_ignore? BeltLikeEntity An entity that should be ignored while checking, probably because it's being deleted
 
@@ -542,11 +566,10 @@ local function refreshData()
       cleartermbelt(unit_number)
     end
   end
-  -- destroy any indicator left over from before, all three kinds in one walk
-  for _,e in pairs(find_all_entities{name={"belt-overflow-indicator",
-      "belt-overflow-indicator-wide","belt-overflow-indicator-tall"}}) do
-    e.destroy()
-  end
+  -- and take away anything still drawn, which belonged to a belt just forgotten. Asked of
+  -- the engine, which knows what this mod has drawn, rather than by walking every chunk of
+  -- every surface looking for it, which is what a mark being an entity used to cost.
+  for _,object in pairs(all_indicators()) do object.destroy() end
   storage.terminal_belts={}
   -- and find every belt, again in one walk rather than one per kind
   for _,e in pairs((find_all_entities{type={"transport-belt","underground-belt",
@@ -558,18 +581,17 @@ end
 local function updateIndicators()
   if storage.terminal_belts then
     if settings.global['belt_overflow_draw_indicators'].value then
-      -- add indicators to existing storage.terminal_belts without them
+      -- add marks to existing storage.terminal_belts without them
       for _,belt in pairs(storage.terminal_belts) do
-        if (belt.indicator and not belt.indicator.valid) or not belt.indicator then
+        if belt.indicator == nil or rendering.get_object_by_id(belt.indicator) == nil then
           belt.indicator = create_indicator(belt.entity)
         end
       end
     else
-      -- remove existing indicators
-      for _,belt in pairs(storage.terminal_belts) do
-        if belt.indicator and belt.indicator.valid then belt.indicator.destroy() end
-        belt.indicator = nil
-      end
+      -- take away every mark this mod has drawn, which is the whole truth and includes
+      -- anything an older version of it left behind
+      for _,object in pairs(all_indicators()) do object.destroy() end
+      for _,belt in pairs(storage.terminal_belts) do belt.indicator = nil end
     end
   end
 end

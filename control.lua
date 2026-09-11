@@ -117,44 +117,37 @@ end
 ---@param pos Vector
 ---@param ghosts boolean
 ---@return BeltLikeEntity?
+---The belt-like thing standing at a position, if there is one.
+---
+---Asked in two questions rather than eight. Everything but a splitter is found by a point
+---search, and a splitter needs a different one because its box covers two tiles and its
+---position sits on the line between them, so those are the two. Only one belt-like thing
+---can stand anywhere, so which of them answers first does not matter; real things are
+---still asked about before ghosts, which is the one ordering that does.
+---@param surface LuaSurface
+---@param pos Vector
+---@param ghosts boolean
+---@return BeltLikeEntity?
 local function find_belt_at(surface,pos,ghosts)
   ---@type LuaSurface.find_entities_filtered_param
-  local param = {position=pos, radius=0, type="transport-belt"}
-  ---@type BeltLikeEntity
-  local targets
-  targets = (surface.find_entities_filtered(param))--[[@as LuaEntity.TransportBelt]]
-  if targets[1] then return targets[1] end
+  local param = {position=pos, radius=0, limit=1,
+    type={"transport-belt","underground-belt","linked-belt"}}
+  local targets = surface.find_entities_filtered(param)
+  if targets[1] then return targets[1]--[[@as BeltLikeEntity]] end
+
+  ---@type LuaSurface.find_entities_filtered_param
+  local splitters = {position=pos, limit=1, type="splitter"}
+  targets = surface.find_entities_filtered(splitters)
+  if targets[1] then return targets[1]--[[@as BeltLikeEntity]] end
+
   if ghosts then
-    targets = (find_ghost_entities_filtered(surface, param))--[[@as LuaEntity.Ghost]]
-    if targets[1] then return targets[1] end
-  end
-  param.type = "underground-belt"
-  targets = (surface.find_entities_filtered(param))--[[@as LuaEntity.UndergroundBelt]]
-  if targets[1] then return targets[1] end
-  if ghosts then
-    targets = (find_ghost_entities_filtered(surface, param))--[[@as LuaEntity.Ghost]]
-    if targets[1] then return targets[1] end
-  end
-  param.type = "linked-belt"
-  targets = (surface.find_entities_filtered(param))--[[@as LuaEntity.LinkedBelt]]
-  if targets[1] then
-    return targets[1]
-  end
-  if ghosts then
-    targets = (find_ghost_entities_filtered(surface, param))--[[@as LuaEntity.Ghost]]
-    if targets[1] then return targets[1] end
-  end
-  param.radius = nil
-  param.type = "splitter"
-  targets = (surface.find_entities_filtered(param))--[[@as LuaEntity.Splitter]]
-  if targets[1] then return targets[1] end
-  if ghosts then
-    targets = (find_ghost_entities_filtered(surface, param))--[[@as LuaEntity.Ghost]]
-    if targets[1] then return targets[1] end
+    targets = find_ghost_entities_filtered(surface, param)
+    if targets[1] then return targets[1]--[[@as BeltLikeEntity]] end
+    targets = find_ghost_entities_filtered(surface, splitters)
+    if targets[1] then return targets[1]--[[@as BeltLikeEntity]] end
   end
   return nil
 end
-
 
 ---Identify which transport lines on a BeltLikeEntity are potentially terminal
 ---@param args check_and_update_entity_param
@@ -706,18 +699,24 @@ end
 ---Thanks to KeyboardHack on irc.freenode.net #factorio for this function
 ---@param args LuaSurface.find_entities_filtered_param
 ---@return LuaEntity[] entites
+---Everything on every surface matching the filter, a chunk at a time.
+---
+---Walking the chunks is most of what this costs -- fifty thousand of them on a large map,
+---and the filter barely matters next to that -- so ask for everything wanted in one walk
+---rather than one walk per kind of thing. find_entities_filtered takes a list for `type`
+---and for `name`, which is what makes that possible.
+---@param args LuaSurface.find_entities_filtered_param
+---@return LuaEntity[]
 local function find_all_entities(args)
   ---@type LuaEntity[]
   local entities = {}
   for _,surface in pairs(game.surfaces) do
     for chunk in surface.get_chunks() do
-        local top, left = chunk.x * 32, chunk.y * 32
-        local bottom, right = top + 32, left + 32
-        args.area={{top, left}, {bottom, right}}
+        local left, top = chunk.x * 32, chunk.y * 32
+        args.area={{left, top}, {left + 32, top + 32}}
         for _, ent in pairs(surface.find_entities_filtered(args)) do
             entities[#entities+1] = ent
         end
-        -- debug("checked chunk during initialisation")
     end
   end
   return entities
@@ -734,18 +733,16 @@ local function refreshData()
       end
     end
   end
-  -- destroy any remaining indicators
-  for _,name in pairs({"belt-overflow-indicator","belt-overflow-indicator-wide","belt-overflow-indicator-tall"}) do
-    for _,e in pairs(find_all_entities{name=name}) do
-      e.destroy()
-    end
+  -- destroy any indicator left over from before, all three kinds in one walk
+  for _,e in pairs(find_all_entities{name={"belt-overflow-indicator",
+      "belt-overflow-indicator-wide","belt-overflow-indicator-tall"}}) do
+    e.destroy()
   end
   storage.terminal_belts={}
-  -- find all terminal belts
-  for _,type in pairs({"transport-belt","underground-belt","linked-belt","splitter"}) do
-    for _,e in pairs((find_all_entities{type=type})--[=[@as BeltLikeEntity[]]=]) do
-      check_and_update_entity{entity=e}
-    end
+  -- and find every belt, again in one walk rather than one per kind
+  for _,e in pairs((find_all_entities{type={"transport-belt","underground-belt",
+      "linked-belt","splitter"}})--[=[@as BeltLikeEntity[]]=]) do
+    check_and_update_entity{entity=e}
   end
 end
 

@@ -435,32 +435,35 @@ local function onTick(event)
               else
                 -- debug("overflow "..e.type.." "..line.." "..tl.get_item_count())
                 -- overflow!
-                -- figure out where the overflow spot is
-                local x,y = pos.x,pos.y
+                -- Where the item goes.
+                --
+                -- Position 0 on a transport line is the point an item reaches just
+                -- before it leaves it, and get_line_item_position turns that into
+                -- somewhere on the map. It is right for every shape without being
+                -- told anything about any of them: the two unequal lanes of a corner,
+                -- a splitter's four, an underground's buried pair a tile further on,
+                -- and a linked belt output, which faces backwards. Working it out here
+                -- instead took a table of offsets per kind of entity, a test on
+                -- whether the line number was odd to decide which side of the belt it
+                -- ran down, and a rotation to turn the answer to face the right way.
                 local dir = entity.direction
-                local dx,dy = 0,0
+                local ahead = AHEAD[dir]
+                local front = tl.get_line_item_position(0)
+                local spill_pos
                 if (entity.type=="underground-belt" and entity.belt_to_ground_type=="input") or
                   ( entity.type=="linked-belt"      and entity.linked_belt_type   =="input")
                   then
-                  -- spill beside the input
-                  dy = dy + 0.25
-                  if (line%2)==0 then
-                    dx = dx + 0.65
-                  else
-                    dx = dx - 0.65
-                  end
+                  -- Beside the way in rather than past it: what lies ahead of an
+                  -- entrance is the tile it dives under, which is usually the belt
+                  -- that fed it. Which side to step out to is the side the lane runs
+                  -- down, and that is the sideways part of where its front sits.
+                  local sx = ahead[1]==0 and (front.x > pos.x and 0.65 or -0.65) or 0
+                  local sy = ahead[2]==0 and (front.y > pos.y and 0.65 or -0.65) or 0
+                  spill_pos = {pos.x + sx - ahead[1]*0.25, pos.y + sy - ahead[2]*0.25}
                 else
-                  -- spill past the end of the belt
-                  dy = dy - 1.05
-                  if entity.type=="splitter" then
-                    if line==5 or line==6 then dx = dx-0.5 else dx = dx+0.5 end
-                  end
-                  if (line%2)==0 then dx = dx + 0.23 else dx = dx - 0.23 end
+                  -- just past the end of the lane
+                  spill_pos = {front.x + ahead[1]*0.55, front.y + ahead[2]*0.55}
                 end
-                -- rotate the coordinate deltas
-                local rotated = rotate_pos({dx,dy},dir)
-                local rpx,rpy = rotated.pos[1], rotated.pos[2]
-                local spill_pos = {x + rpx, y + rpy}
                 -- if e.surface.find_entity("item-on-ground", spill_pos) then
                   -- 2.0 replaced the positional arguments with one table. allow_belts is
                   -- named rather than left to its default because it is the whole point:
@@ -488,9 +491,7 @@ local function onTick(event)
                     if aimed_at.valid and aimed_at.collides_with("empty_space") then
                       local platform = entity.surface.platform
                       if platform then
-                        local away = rotate_pos({0,-1},dir)
-                        platform.eject_item(itemstack, spill_pos,
-                          {away.pos[1], away.pos[2]})
+                        platform.eject_item(itemstack, spill_pos, {ahead[1], ahead[2]})
                       end
                       placed = true
                     end

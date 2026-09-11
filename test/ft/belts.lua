@@ -162,3 +162,25 @@ describe("a belt with one thing on it, a long way from the end", function()
   end)
 end)
 
+describe("a dead end fed by an inserter rather than by another belt", function()
+  it("overflows all the same", function()
+    -- Items arriving at the very end of a lane, rather than travelling up it, is the
+    -- awkward case for anything that works out whether a belt is moving by watching what
+    -- is at its front: each drop puts a new thing there. An inserter that needs no power,
+    -- so that a test world without electricity in it can have one.
+    local run = {}
+    for n = 0, 2 do run[#run + 1] = world.place("transport-belt", n, 0, E) end
+    world.chest(2, 2, true)
+    -- it faces what it takes from and puts behind itself, which is the opposite of what
+    -- the word suggests
+    local arm = world.inserter(2, 1, defines.direction.south)
+    world.refresh()
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.are.equal(defines.entity_status.working, arm.status,
+        "the inserter never got going, so this proves nothing")
+      assert.is_true(world.loose() > 0,
+        ("nothing came off a dead end an inserter was filling; %d is on the belt")
+          :format(world.on_belts(run)))
+    end)
+  end)
+end)

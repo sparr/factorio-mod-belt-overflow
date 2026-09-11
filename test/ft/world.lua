@@ -128,6 +128,18 @@ function world.loader(name, dx, dy, direction, loader_type)
   return world.place(name, ax, ay, direction, { type = loader_type })
 end
 
+---Put down an inserter that needs no power, taking from one spot and putting to another.
+---
+---An inserter takes from the tile it faces and puts to the tile behind it, which is the
+---opposite of what the word "facing" suggests and has caught this project out twice.
+---@param dx number the inserter's own tile
+---@param dy number
+---@param direction defines.direction which way it hands things on
+---@return LuaEntity
+function world.inserter(dx, dy, direction)
+  return world.place("bo-test-inserter", dx, dy, direction)
+end
+
 ---The one player the headless save has.
 ---@return LuaPlayer
 function world.player()

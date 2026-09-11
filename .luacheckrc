@@ -13,4 +13,7 @@ read_globals = {
   "describe", "it", "before_each", "after_each", "before_all", "after_all", "assert",
   "after_ticks", "async", "done", "on_tick", "test",
 }
+-- Factorio adds deepcopy to the standard table library during the data stage.
+files["**/data.lua"] = { read_globals = { table = { fields = { "deepcopy" } } } }
+
 max_line_length = false

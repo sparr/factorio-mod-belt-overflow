@@ -46,3 +46,19 @@ if small and not data.raw.item["loader-1x1"] then
     },
   })
 end
+
+--- An inserter that needs no power.
+---
+--- A test world has no electricity in it, and a burner inserter has to be fuelled and then
+--- spends its time thinking about fuel rather than about items. This is an ordinary fast
+--- inserter with a void energy source, which takes its power from nowhere and works from
+--- the moment it is put down.
+local powered = table.deepcopy(data.raw.inserter["fast-inserter"])
+powered.name = "bo-test-inserter"
+powered.energy_source = { type = "void" }
+powered.minable = nil
+-- and with nothing to mine it cannot be upgraded into anything either
+powered.next_upgrade = nil
+powered.fast_replaceable_group = nil
+powered.hidden = true
+data:extend({ powered })

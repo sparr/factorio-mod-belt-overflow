@@ -96,6 +96,8 @@ local NO_LINES = {}
 --- The kinds of thing this mod has an opinion about.
 local BELT_TYPES = {["transport-belt"]=true, ["underground-belt"]=true,
                     ["linked-belt"]=true, ["splitter"]=true}
+--- and the same, in the shape find_entities_filtered wants
+local BELT_TYPE_LIST = {"transport-belt", "underground-belt", "linked-belt", "splitter"}
 
 --- The two kinds of loader. A loader is not a belt: it moves what its chest will take and
 --- no more, so a lane handing over to one has nowhere to go the moment that chest is full.
@@ -984,8 +986,7 @@ local function refreshData()
   for _,object in pairs(all_indicators()) do object.destroy() end
   storage.terminal_belts={}
   -- and find every belt, again in one walk rather than one per kind
-  for _,e in pairs((find_all_entities{type={"transport-belt","underground-belt",
-      "linked-belt","splitter"}})--[=[@as BeltLikeEntity[]]=]) do
+  for _,e in pairs((find_all_entities{type=BELT_TYPE_LIST})--[=[@as BeltLikeEntity[]]=]) do
     check_and_update_entity{entity=e}
   end
 end
@@ -1092,9 +1093,63 @@ script.on_event(defines.events.on_entity_died, onRemoveEntity)
 
 script.on_event(defines.events.on_tick, onTick)
 
-remote.add_interface("belt-overflow",
-                      {refreshData = refreshData}
-                    )
+---Whichever surface the caller meant.
+---@param which LuaSurface|uint|string|nil
+---@return LuaSurface?
+local function surface_named(which)
+  if which == nil then return game.surfaces[1] end
+  if type(which) == "table" then return which.valid and which or nil end
+  return game.surfaces[which]
+end
+
+---Look again at one spot, for a mod that has just changed something there.
+---
+---A belt on the tile, or standing beside it, may have a different answer now: the ones that
+---feed it, and the ones that feed what it feeds. Everything else on the map is left alone.
+---This is the one to call after building or destroying a single belt without raising an
+---event, which is the one thing the mod cannot otherwise find out about.
+---@param position MapPosition
+---@param which LuaSurface|uint|string|nil the surface, or nil for the first one
+---@return boolean whether the spot was looked at
+local function refreshPosition(position, which)
+  local surface = surface_named(which)
+  if surface == nil or type(position) ~= "table" then return false end
+  for _, entity in pairs(surface.find_entities_filtered{
+      position = position, radius = 1.5, type = BELT_TYPE_LIST }) do
+    if entity.valid then
+      onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
+    end
+  end
+  return true
+end
+
+---Look again at one chunk, for a mod that has just changed a great deal of it.
+---
+---Two tiles of margin round the outside, because a belt just beyond a chunk's edge can have
+---its answer changed by one just inside: it may be feeding the same belt, which decides
+---whether that belt curves to meet it or is being side loaded.
+---@param chunk ChunkPosition
+---@param which LuaSurface|uint|string|nil the surface, or nil for the first one
+---@return boolean whether the chunk was looked at
+local function refreshChunk(chunk, which)
+  local surface = surface_named(which)
+  if surface == nil or type(chunk) ~= "table" then return false end
+  local left, top = (chunk.x or chunk[1]) * 32, (chunk.y or chunk[2]) * 32
+  for _, entity in pairs(surface.find_entities_filtered{
+      area = { { left - 2, top - 2 }, { left + 34, top + 34 } },
+      type = BELT_TYPE_LIST }) do
+    if entity.valid then
+      check_and_update_entity{entity = entity--[[@as BeltLikeEntity]]}
+    end
+  end
+  return true
+end
+
+remote.add_interface("belt-overflow", {
+  refreshData = refreshData,
+  refreshPosition = refreshPosition,
+  refreshChunk = refreshChunk,
+})
 
 -- bo-tests is never published, so this can never fire on a player's machine -- which
 -- matters, because the fixtures build belts and drop items on the ground.
@@ -1114,6 +1169,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.surfaces",
     "test.ft.nowhere",
     "test.ft.piles",
+    "test.ft.interface",
     "test.ft.stacking",
     "test.ft.platforms",
   }, {

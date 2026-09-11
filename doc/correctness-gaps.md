@@ -29,10 +29,9 @@ somebody notices and asks* -- and what saves it in practice is the other half of
 sentence, that building or removing anything near the belt puts it right. A belt in the
 middle of a factory nobody touches again gets neither.
 
-The interface is also how another mod that does something the events do not describe -- a
-script that builds belts silently, or wires one to a circuit -- can put this mod straight
-afterwards. That is worth saying in the mod's description, since nothing else will tell
-them.
+A mod that does something the events do not describe -- builds a belt silently, or wires one
+to a circuit -- can put this mod straight afterwards without the whole map being read, by
+naming the spot or the chunk it changed. The README says how.
 
 ## Delays, by design
 

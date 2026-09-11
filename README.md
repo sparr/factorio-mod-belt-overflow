@@ -19,5 +19,17 @@ Suggested approaches for minimizing damage from overflow:
 * Ensure no belt terminates near another belt
 * Use splitter filters or smart inserters to filter trash from belts before they reach your assemblers
 
+## For other mods
+
+This mod works out which belts might overflow when it hears a belt built, rotated or removed nearby, and otherwise leaves its picture of the map alone. A script that changes belts without raising `script_raised_built` or `script_raised_destroy`, or that wires a belt to a circuit, leaves that picture out of date. There is no event for either, so tell it directly:
+
+```lua
+remote.call("belt-overflow", "refreshPosition", position, surface)  -- one spot
+remote.call("belt-overflow", "refreshChunk", chunk_position, surface)  -- one chunk
+remote.call("belt-overflow", "refreshData")  -- every belt on every surface
+```
+
+`surface` is a `LuaSurface`, an index, or a name, and may be omitted for the first surface. The first two return `false` if that surface does not exist. `refreshPosition` looks at the tile and the belts beside it, which covers a belt appearing or disappearing there. `refreshChunk` looks at the chunk and two tiles beyond its edges. `refreshData` walks every chunk of every surface and takes seconds on a large map, so prefer the narrower ones.
+
 Known bugs:
 https://github.com/sparr/factorio-mod-belt-overflow/issues

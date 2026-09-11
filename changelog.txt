@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
   Features:
+    - Another mod can now tell this one that a single spot or a single chunk has changed, rather than asking for every belt on every surface to be looked at again
     - Added a setting for how far an overflowing item may be carried to find somewhere it fits, which is as far as it takes unless you say otherwise
   Changes:
     - A belt overflows when whatever is at the end of it is not getting on as fast as the belt could carry it, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much

@@ -258,12 +258,32 @@ local function take_back(entity, itemstack)
   return 0
 end
 
---- How far to look for the edge of a platform before giving up on looking nearby. Most
---- belts that need this are near a rim, so a small look answers most of them; the last
---- resort is the whole surface, which on a platform is a bounded thing and nothing like
---- asking the same of a planet. Whatever it finds is remembered, so a belt pays for the
---- search once rather than on every poll it spends stuck.
-local VOID_REACH = { 8, 32 }
+--- Where the search for a hole in the world starts, and what it multiplies by each time it
+--- finds nothing. Most belts that need this are near a rim, so the first look answers them
+--- for the price of a few tiles; a belt deep inside a platform is rarer and pays more.
+local VOID_FIRST, VOID_GROWTH = 4, 4
+
+---How far this surface reaches from a spot, at most.
+---
+---The furthest corner of the furthest chunk it has. A search wider than that has nothing
+---left to find, which is what tells the growing look when to stop. Counting chunks is only
+---ever done for a platform, and only when every smaller look has already failed.
+---@param surface LuaSurface
+---@param from Vector
+---@return number
+local function surface_extent(surface, from)
+  local furthest = 0
+  for chunk in surface.get_chunks() do
+    local left, top = chunk.x * 32, chunk.y * 32
+    for _, corner in ipairs({ { left, top }, { left + 32, top }, { left, top + 32 },
+                             { left + 32, top + 32 } }) do
+      local dx, dy = corner[1] - from[1], corner[2] - from[2]
+      local away = (dx * dx) + (dy * dy)
+      if away > furthest then furthest = away end
+    end
+  end
+  return math.sqrt(furthest)
+end
 
 ---The nearest hole in the world to a spot.
 ---
@@ -271,20 +291,15 @@ local VOID_REACH = { 8, 32 }
 ---is a hole counts, whatever a mod calls it.
 ---@param surface LuaSurface
 ---@param from Vector
----@param limit integer? how far to look, or nil for as far as it takes
+---@param limit integer? how far to look, or nil for as far as the surface goes
 ---@return MapPosition?
 local function nearest_void(surface, from, limit)
-  local tries = VOID_REACH
-  for index = 1, #tries + 1 do
-    ---@type LuaSurface.find_tiles_filtered_param
-    local param = { collision_mask = "empty_space" }
-    local radius = tries[index]
-    if radius == nil and limit then return nil end
-    if radius then
-      if limit and radius > limit then radius = limit end
-      param.position, param.radius = { from[1], from[2] }, radius
-    end
-    local tiles = surface.find_tiles_filtered(param)
+  local extent
+  local radius = VOID_FIRST
+  while true do
+    local look = (limit and radius > limit) and limit or radius
+    local tiles = surface.find_tiles_filtered{
+      position = { from[1], from[2] }, radius = look, collision_mask = "empty_space" }
     local best, nearest
     for i = 1, #tiles do
       local at = tiles[i].position
@@ -293,9 +308,11 @@ local function nearest_void(surface, from, limit)
       if nearest == nil or away < nearest then best, nearest = at, away end
     end
     if best then return { x = best.x + 0.5, y = best.y + 0.5 } end
-    if radius and limit and radius >= limit then return nil end
+    if limit and look >= limit then return nil end
+    extent = extent or surface_extent(surface, from)
+    if look >= extent then return nil end
+    radius = radius * VOID_GROWTH
   end
-  return nil
 end
 
 ---The nearest hole, remembered between polls.

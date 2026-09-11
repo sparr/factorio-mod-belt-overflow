@@ -160,6 +160,51 @@ describe("belts on a space platform", function()
     end)
   end)
 
+  it("goes over the side once its own spill has filled the floor around it", function()
+    -- Ground is not endless, but it takes a great deal: a tile holds about a stack and a
+    -- quarter, and a belt spends thousands of ticks filling the floor beside it before that
+    -- floor will take no more. What happens then is the question, and it used to be that
+    -- the game put the item back on the belt, the mod counted that as having dealt with it,
+    -- and the belt stayed full for good. Two tiles of floor rather than a yard of it, so
+    -- that the answer arrives while a test is still watching.
+    local floor = {
+      { name = "space-platform-foundation", position = { 0, 0 } },
+      { name = "space-platform-foundation", position = { 1, 0 } },
+    }
+    local void = {}
+    for x = -14, 14 do
+      for y = -14, 14 do
+        if not (y == 0 and (x == 0 or x == 1)) then
+          void[#void + 1] = { name = "empty-space", position = { x, y } }
+        end
+      end
+    end
+    surface.set_tiles(void)
+    surface.set_tiles(floor)
+
+    local buried = belt(0, 0, E)
+    remote.call("belt-overflow", "refreshData")
+    for n = 1, 1800, 2 do
+      after_ticks(n, function()
+        if buried.valid then
+          for line = 1, 2 do
+            buried.get_transport_line(line).insert_at_back{ name = "iron-plate", count = 1 }
+          end
+        end
+      end)
+    end
+    after_ticks(1900, function()
+      local still_on = buried.get_transport_line(1).get_item_count()
+        + buried.get_transport_line(2).get_item_count()
+      assert.is_true(#platform.ejected_items > 0,
+        ("the floor would take no more and nothing went over the side; %d items are on "
+          .. "the ground and %d on the belt"):format(loose_on_platform(), still_on))
+      -- and it is still moving: a jammed belt sits at four to the lane
+      assert.is_true(still_on < 8,
+        ("the belt is carrying %d and has stopped draining"):format(still_on))
+    end)
+  end)
+
   it("does not lose what it throws, nor keep it on the belt", function()
     local edge = belt(12, 0, W)
     remote.call("belt-overflow", "refreshData")

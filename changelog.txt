@@ -1,9 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
+  Changes:
+    - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
+    - Items overflowing over the side of a space platform are lost to space, the same as anything an inserter drops over the edge
   Bugfixes:
     - Fixed belts on one planet or platform being taken for the belts at the same coordinates on another, which left some dead ends never overflowing
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed
-    - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, such as at the edge of a space platform or in a factory with no room to spare
+    - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, in a factory with no room to spare; they stay on the belt instead
+    - Fixed overflowing items losing their quality on the way to the ground
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 2026-09-10

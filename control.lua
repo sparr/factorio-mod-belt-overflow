@@ -375,8 +375,18 @@ local function onTick(event)
             -- debug(pos2s(pos)..' line '..line..':')
             local tl = entity.get_transport_line(line)
             local item_name --[[@type string]]
+            ---@type ItemStackDefinition
+            local itemstack
             if tl.get_item_count()>=caps[line] then
-              item_name = tl[1].name
+              -- The whole of the front stack comes off, not one item out of it. A belt
+              -- with stacking researched carries several items in one stack, and it is the
+              -- stack that is riding the belt; dropping it whole also leaves fewer things
+              -- lying about for the game to keep track of. Quality travels with it, or an
+              -- overflowing belt of good plates would quietly turn them into ordinary ones.
+              local first = tl[1]
+              item_name = first.name
+              itemstack = { name = item_name, count = first.count,
+                quality = first.quality and first.quality.name or nil }
               if entity.type=="underground-belt" and
                 entity.belt_to_ground_type=="input" and
                 has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) and
@@ -417,7 +427,6 @@ local function onTick(event)
                 local rotated = rotate_pos({dx,dy},dir)
                 local rpx,rpy = rotated.pos[1], rotated.pos[2]
                 local spill_pos = {x + rpx, y + rpy}
-                local itemstack = {name=item_name, count=1}
                 -- if e.surface.find_entity("item-on-ground", spill_pos) then
                   -- 2.0 replaced the positional arguments with one table. allow_belts is
                   -- named rather than left to its default because it is the whole point:
@@ -429,6 +438,7 @@ local function onTick(event)
                     stack = itemstack,
                     enable_looted = false,
                     allow_belts = true,
+                    drop_full_stack = true,
                   }
                   -- Did it go anywhere? Spilling makes an entity when the item lands on
                   -- the ground and nothing when it lands on a belt, so an empty answer
@@ -449,6 +459,14 @@ local function onTick(event)
                       position = spill_pos, radius = 0.4, limit = 1,
                       type = {"transport-belt","underground-belt","splitter","linked-belt"},
                     }[1] ~= nil
+                  end
+                  if not landed then
+                    -- Over the side of a space platform there is nothing to land on and
+                    -- nothing comes back. That is what the game itself does with whatever
+                    -- an inserter drops over the edge: it is gone. Asked of the tile
+                    -- rather than by name, so anything that is a hole in the world counts.
+                    local tile = entity.surface.get_tile(spill_pos[1], spill_pos[2])
+                    landed = tile.valid and tile.collides_with("empty_space")
                   end
                 -- disabled this condition for performance reasons
                 -- else -- spill always skips the target spot, fill it first

@@ -261,6 +261,36 @@ function world.feed_line(entity, line, item)
   end
 end
 
+---Let belts carry stacked items, the way the research does.
+---
+---Set on the force rather than researched, since what matters here is how many items ride
+---in one stack and not how a factory came by that.
+---@param bonus integer how many extra items ride in a stack, so 3 makes stacks of four
+function world.stacking(bonus)
+  game.forces.player.belt_stack_size_bonus = bonus
+end
+
+---Keep putting stacks of items on these entities, rather than loose ones.
+---@param entities LuaEntity[]
+---@param size integer how many items ride in one stack
+---@param item string?
+function world.feed_stacks(entities, size, item)
+  for n = 1, world.FEED, 4 do
+    after_ticks(n, function()
+      for _, entity in pairs(entities) do
+        if entity.valid then
+          local lines = entity.type == "splitter" and 8
+            or entity.type == "underground-belt" and 4 or 2
+          for line = 1, lines do
+            entity.get_transport_line(line).insert_at_back(
+              { name = item or "iron-plate", count = size }, size)
+          end
+        end
+      end
+    end)
+  end
+end
+
 ---Everything lying on the ground around the fixture.
 ---@param item string?
 ---@return integer

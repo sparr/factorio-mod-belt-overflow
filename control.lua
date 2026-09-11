@@ -296,7 +296,12 @@ local function onTick(event)
             local item_name --[[@type string]]
             ---@type ItemStackDefinition
             local itemstack
-            if tl.get_item_count()>=caps[line] then
+            -- Stacks, not items. A lane holds so many stacks and no more, and with belt
+            -- stacking researched a stack is several items, so counting items said a lane
+            -- was full when it was carrying one stack on an otherwise empty belt. Counting
+            -- them one to a stack, which is what a lane does without the research, gives
+            -- the same answer it always did.
+            if #tl>=caps[line] then
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things
@@ -674,6 +679,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.surfaces",
     "test.ft.nowhere",
     "test.ft.piles",
+    "test.ft.stacking",
   }, {
     load_luassert = true,
     game_speed = 100,

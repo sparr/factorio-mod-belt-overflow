@@ -11,6 +11,9 @@ Version: 2.1.2
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed
     - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, in a factory with no room to spare; they stay on the belt instead
     - Fixed overflowing items losing their quality on the way to the ground
+    - Fixed belts spilling while they still had room, wherever belts carry stacked items: a lane holding one stack of four was taken for a full one
+  Info:
+    - Much of how the mod works out where a belt ends, and where what comes off it lands, is now asked of the game rather than worked out from the map around each belt
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 2026-09-10

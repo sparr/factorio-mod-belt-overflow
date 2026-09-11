@@ -57,13 +57,19 @@ describe("a fast belt running onto a slower one", function()
 end)
 
 describe("a belt handing over faster than the far end can take it", function()
-  it("spills the excess and lets the rest through", function()
-    -- The whole design in one measurement. A yellow belt carries an eighth of an item a
-    -- tick to a lane and an express belt brings three eighths, so a third of what arrives
-    -- should get through and two thirds is surplus. The mod takes the surplus and nothing
-    -- more: it competes with the slow belt for the item at the head, and it must lose that
-    -- competition as often as the slow belt is able to win it, or a mod meant to keep a
-    -- factory running would be starving the thing at the end of the line.
+  it("never takes what the far end could have had", function()
+    -- The design in one measurement, and it took two goes to measure it. A yellow belt
+    -- carries an eighth of an item a tick to a lane and can carry no more whatever anyone
+    -- does, so what matters is that it is still carrying that much while the mod is taking
+    -- the surplus off the front of the express belt. The mod and the slow belt are
+    -- competing for the same item, and the mod must lose that competition every time the
+    -- slow belt is able to win it.
+    --
+    -- Asked as a rate over a stretch in the middle, not as a share of what went in. What
+    -- goes in is not fixed: a lane refuses an item at its back while something is sitting
+    -- there, so the more the mod takes off the front the more the fixture accepts, and a
+    -- share of the total rises and falls with the mod's own appetite while the belt at the
+    -- end carries exactly what it always carried.
     local fast = {}
     for n = 0, 3 do fast[#fast + 1] = world.place("express-transport-belt", n, 0, E) end
     for n = 4, 9 do world.place("transport-belt", n, 0, E) end
@@ -79,19 +85,19 @@ describe("a belt handing over faster than the far end can take it", function()
         end
       end)
     end
+    local function arrived()
+      return chest.get_inventory(defines.inventory.chest).get_item_count("iron-plate")
+    end
+    local at_800
+    after_ticks(800, function() at_800 = arrived() end)
     after_ticks(1250, function()
-      local through = chest.get_inventory(defines.inventory.chest)
-        .get_item_count("iron-plate")
-      local spilled = world.loose()
-      local total = through + spilled
-      assert.is_true(total > 200, ("only %d items went anywhere at all"):format(total))
-      local share = through * 100 / total
-      assert.is_true(share > 25,
-        ("only %d%% of what arrived got through; the slow belt is being starved")
-          :format(share))
-      assert.is_true(share < 50,
-        ("%d%% got through, which is more than the slow belt can carry")
-          :format(share))
+      local rate = (arrived() - at_800) / 450
+      -- two lanes at an eighth of an item a tick each
+      local carries = prototypes.entity["transport-belt"].belt_speed / 0.25 * 2
+      assert.is_true(rate > carries * 0.9,
+        ("the far end took %.3f items a tick where the belt can carry %.3f; the mod is "
+          .. "taking what should have got through"):format(rate, carries))
+      assert.is_true(world.loose() > 0, "and nothing at all came off the fast belt")
     end)
   end)
 end)

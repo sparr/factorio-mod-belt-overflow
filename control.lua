@@ -817,9 +817,9 @@ local function onTick(event)
             if busy or carrying_anything then
               -- Only a belt with nothing on it at all is left longer between looks. A belt
               -- that is carrying something may need spilling from at any moment, and one
-              -- being metered needs it on some readings and not others -- so backing off
-              -- from a belt merely because this reading found nothing takes away spills
-              -- that were due, which showed up as a slow belt being starved of its share.
+              -- being metered needs it on some readings and not others, so backing off
+              -- from a belt merely because this reading found nothing leaves the surplus
+              -- on it and the line behind it backing up further than it should.
               terminal_belt.quiet = nil
               terminal_belt.defer = nil
             else

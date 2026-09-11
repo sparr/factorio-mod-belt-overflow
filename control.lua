@@ -4,6 +4,7 @@
 ---@class TerminalBelt
 ---@field indicator? uint64 the id of the mark drawn over this belt, if any
 ---@field edges? { [integer]: MapPosition } the hole in the world this lane last used
+---@field heads? { [integer]: number } where the front item on each lane sat at the last look
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
 
@@ -28,9 +29,8 @@
 
 -- poll_frequency is checks per second, polling_cycles is ticks per check
 local polling_cycles
--- use of math.random() during game loading was broken due to desyncs somewhere around 0.15.25
--- local polling_remainder = math.random(polling_cycles)-1
-local polling_remainder
+--- How often to look at a belt of each kind, remembered by name and worked out on demand.
+local poll_intervals = {}
 
 ---Work out how often to look at the belts, from the setting.
 ---
@@ -44,13 +44,17 @@ local spill_reach
 
 local function refreshPolling()
   polling_cycles = math.floor(60 / settings.global['belt_overflow_poll_frequency'].value)
-  polling_remainder = 23 % polling_cycles
   local reach = settings.global['belt_overflow_spill_reach'].value--[[@as integer]]
   spill_reach = reach > 0 and reach or nil
+  -- worked out from the new rate the next time each kind of belt is asked about
+  poll_intervals = {}
 end
 refreshPolling()
 
 
+
+--- What a belt says about itself when a circuit is holding it still.
+local SWITCHED_OFF = defines.entity_status.disabled_by_control_behavior
 
 local defines_direction = defines.direction
 local N, E, S, W = defines_direction.north, defines_direction.east, defines_direction.south, defines_direction.west
@@ -99,6 +103,21 @@ local function output_refuses(entity, target, entity_to_ignore)
   local target_type = target.type
   -- a ghost is a drawing of a belt and carries nothing
   if target_type == "entity-ghost" then return true end
+  -- nor does a belt that is not running. A circuit switching a belt off makes a dead end of
+  -- whatever feeds it. Asked of status rather than of active: a belt is never active, since
+  -- belts are moved by the belt system and not by the list of entities the game updates,
+  -- and reading active gets false for every belt on the map.
+  if target.status == SWITCHED_OFF then return true end
+  -- And a belt that can be switched off counts too, whether or not it is off at this
+  -- moment. Nothing tells the mod when a circuit changes its mind -- there is no event for
+  -- it -- so a belt wired to obey one has to be treated as a dead end from the day it is
+  -- wired. It costs a poll that finds nothing whenever the belt is in fact running, and
+  -- what that poll looks at is whether anything has moved, which it has.
+  local behaviour = target.get_control_behavior()
+  if behaviour and behaviour.object_name == "LuaTransportBeltControlBehavior"
+      and behaviour.circuit_enable_disable then
+    return true
+  end
   if LOADER_TYPES[target_type] then return true end
   -- a fast belt handing over to a slow one backs up however well the two are joined
   if belt_speed_of(entity) > belt_speed_of(target) then return true end
@@ -360,39 +379,61 @@ local function cleartermbelt(unit_number)
   end
 end
 
----@alias LineCaps (integer?)[]
----@type { [string]: LineCaps }
-local line_caps = {curve_right={5,2},curve_left={2,5},straight={4,4},underground={2,2,4,4},linked={2,2},splitter={nil,nil,nil,nil,2,2,2,2}}
+--- How far apart items sit on a belt when it is packed, which is what a lane advances by
+--- each time it lets one more thing on.
+local ITEM_SPACING = 0.25
+
+--- How often to look at a belt of each kind, remembered by name.
+---
+--- About as often as the belt can move an item forward, and no more: a yellow belt passes
+--- one item length every eight ticks, so looking at it three times in that while is two
+--- looks that cannot have anything new to say. Never less often than the player asked for.
+--- This is for the cost of looking and nothing else; whether a lane is stuck is settled by
+--- the pair of looks a tick apart, not by how far apart the pairs are.
+---@param entity BeltLikeEntity
+---@return integer
+local function poll_interval_of(entity)
+  local interval = poll_intervals[entity.name]
+  if interval == nil then
+    interval = math.floor(ITEM_SPACING / belt_speed_of(entity))
+    -- never more often than the player has asked for, and never so often that the two
+    -- looks that make up one reading run into each other
+    interval = math.max(interval, polling_cycles, 2)
+    poll_intervals[entity.name] = interval
+  end
+  return interval
+end
+
+--- How far a front item may drift between one look and the next and still count as standing
+--- still. The looks are a tick apart and the slowest belt moves an item a thirty-second of
+--- a tile in that time, so anything under this is the same item in the same place.
+local NOT_MOVED = 0.001
 
 ---@param event EventData.on_tick
 local function onTick(event)
-  if event.tick%polling_cycles == polling_remainder then
+  do
 
     for unit_number,terminal_belt in pairs(storage.terminal_belts) do
         if not terminal_belt.entity or not terminal_belt.entity.valid then
           cleartermbelt(unit_number)
-        else
+        elseif terminal_belt.entity.status ~= SWITCHED_OFF
+            and ((event.tick - unit_number)
+              % poll_interval_of(terminal_belt.entity)) < 2 then
+          -- A belt that is not running is not a belt with a problem: it is doing what it
+          -- was told. Its items may sit there as long as the circuit says so, and what
+          -- backs up behind it is the business of the belts behind it, which are dead ends
+          -- in their own right for as long as this one is off.
           local entity = terminal_belt.entity
           local pos = entity.position
-          local caps --[[@type LineCaps]]
-          if entity.type=="transport-belt" then
-            -- the engine knows whether a belt is drawn as a corner, and a corner holds
-            -- fewer items on the inside of the turn than a straight belt holds
-            local shape = entity.belt_shape
-            if shape=="right" then
-              caps=line_caps.curve_right
-            elseif shape=="left" then
-              caps=line_caps.curve_left
-            else
-              caps=line_caps.straight
-            end
-          elseif entity.type=="underground-belt" then
-            caps=line_caps.underground
-          elseif entity.type=="linked-belt" then
-            caps=line_caps.linked
-          elseif entity.type=="splitter" then
-            caps=line_caps.splitter
-          end
+          terminal_belt.heads = terminal_belt.heads or {}
+          -- A reading is two looks a tick apart. The first only writes down where the front
+          -- of each lane is; the second compares. A tick is the one gap no belt can cross
+          -- in a whole number of item lengths -- the four of them move a thirty-second, a
+          -- sixteenth, three thirty-seconds and three sixteenths of a tile -- so a belt
+          -- running flat out can never read as standing still, whatever the gap between
+          -- readings is set to.
+          local comparing = ((event.tick - unit_number)
+            % poll_interval_of(entity)) == 1
           for i=1,#terminal_belt.lines do
             local line = terminal_belt.lines[i]
             -- debug(pos2s(pos)..' line '..line..':')
@@ -405,13 +446,25 @@ local function onTick(event)
             -- was full when it was carrying one stack on an otherwise empty belt. Counting
             -- them one to a stack, which is what a lane does without the research, gives
             -- the same answer it always did.
-            if #tl>=caps[line] then
+            -- Stuck, rather than full. What matters about a lane at the end of a line is
+            -- whether the thing at the front of it is going anywhere, and the answer is
+            -- where that thing sat a moment ago against where it sits now. Waiting for the
+            -- lane to fill first meant a belt held four before anything came off it, and
+            -- meant knowing how many each shape of lane holds -- five round the outside of
+            -- a corner, two round the inside, and some other number again once belt
+            -- stacking is researched. None of that needs knowing to see that nothing has
+            -- moved.
+            local front = tl.get_detailed_contents()[1]
+            local was = terminal_belt.heads[line]
+            terminal_belt.heads[line] = front and front.position or nil
+            if comparing and front and was
+                and math.abs(front.position - was) < NOT_MOVED then
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things
               -- lying about for the game to keep track of. Quality travels with it, or an
               -- overflowing belt of good plates would quietly turn them into ordinary ones.
-              local first = tl[1]
+              local first = front.stack
               item_name = first.name
               itemstack = { name = item_name, count = first.count,
                 quality = first.quality and first.quality.name or nil }
@@ -431,7 +484,7 @@ local function onTick(event)
                 -- ran down, and a rotation to turn the answer to face the right way.
                 local dir = entity.direction
                 local ahead = AHEAD[dir]
-                local front = tl.get_line_item_position(0)
+                local lane_front = tl.get_line_item_position(0)
                 local spill_pos
                 if (entity.type=="underground-belt" and entity.belt_to_ground_type=="input") or
                   ( entity.type=="linked-belt"      and entity.linked_belt_type   =="input")
@@ -440,12 +493,12 @@ local function onTick(event)
                   -- entrance is the tile it dives under, which is usually the belt
                   -- that fed it. Which side to step out to is the side the lane runs
                   -- down, and that is the sideways part of where its front sits.
-                  local sx = ahead[1]==0 and (front.x > pos.x and 0.65 or -0.65) or 0
-                  local sy = ahead[2]==0 and (front.y > pos.y and 0.65 or -0.65) or 0
+                  local sx = ahead[1]==0 and (lane_front.x > pos.x and 0.65 or -0.65) or 0
+                  local sy = ahead[2]==0 and (lane_front.y > pos.y and 0.65 or -0.65) or 0
                   spill_pos = {pos.x + sx - ahead[1]*0.25, pos.y + sy - ahead[2]*0.25}
                 else
                   -- just past the end of the lane
-                  spill_pos = {front.x + ahead[1]*0.55, front.y + ahead[2]*0.55}
+                  spill_pos = {lane_front.x + ahead[1]*0.55, lane_front.y + ahead[2]*0.55}
                 end
                 -- if e.surface.find_entity("item-on-ground", spill_pos) then
                   -- 2.0 replaced the positional arguments with one table. allow_belts is

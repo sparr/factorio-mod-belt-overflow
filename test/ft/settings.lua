@@ -88,12 +88,19 @@ describe("the polling frequency setting", function()
     end
   end
 
-  it("drops more often when it is asked to look more often", function()
+  it("drops no more often than the belt can bring another item along", function()
+    -- Asking to look every tick does not make things come off faster: a yellow belt brings
+    -- one item length forward every eight ticks, and there is nothing to see in between.
+    -- The setting is a limit on how often the mod looks, not a lever on how fast a belt
+    -- empties.
     set("belt_overflow_poll_frequency", 60)
     dead_end()
     count_bursts(120, function(bursts)
-      assert.is_true(bursts > 10,
+      assert.is_true(bursts > 4,
         ("looking every tick only dropped things on %d ticks"):format(bursts))
+      assert.is_true(bursts <= 120 / 8 + 1,
+        ("dropped things on %d ticks, which is oftener than a yellow belt can deliver")
+          :format(bursts))
     end)
   end)
 

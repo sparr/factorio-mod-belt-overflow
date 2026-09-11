@@ -3,6 +3,9 @@ Version: 2.1.2
   Features:
     - Added a setting for how far an overflowing item may be carried to find somewhere it fits, which is as far as it takes unless you say otherwise
   Changes:
+    - A belt overflows when whatever is at the end of it has stopped moving, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much
+    - A fast belt handing over to a slow one only overflows once the slow belt is backed up too. While the slow belt is carrying things away it is setting the pace, not blocking anything
+    - A belt is looked at about as often as it can bring another item along, rather than on one beat for every belt, so a yellow belt is checked less often than a turbo one
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - An overflow on a space platform with no floor left to put it on goes over the nearest edge rather than staying on the belt
@@ -12,11 +15,12 @@ Version: 2.1.2
     - Fixed belts that another mod builds, revives from a ghost or takes away being ignored until something else nearby changed
     - Fixed items being destroyed rather than overflowing when there was nowhere to put them down, in a factory with no room to spare; they stay on the belt instead
     - Fixed overflowing items losing their quality on the way to the ground
-    - Fixed belts spilling while they still had room, wherever belts carry stacked items: a lane holding one stack of four was taken for a full one
+    - Fixed a belt held still by a circuit condition never overflowing: the belts feeding it now spill, while the one that was switched off keeps what it is carrying
     - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
     - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
   Info:
     - A belt that has buried itself in its own overflow still stops overflowing and stays full, on the ground; on a space platform what comes off now goes over the side instead
+    - A belt switched off by a circuit is noticed when it is wired up rather than when the circuit changes its mind, so a belt wired after the mod last read the map is missed until something near it changes
     - Much of how the mod works out where a belt ends, and where what comes off it lands, is now asked of the game rather than worked out from the map around each belt
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1

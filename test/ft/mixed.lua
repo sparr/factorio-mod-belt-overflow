@@ -8,15 +8,34 @@ before_each(world.clear)
 after_each(world.clear)
 
 describe("a fast belt running onto a slower one", function()
-  it("overflows, because the slow belt cannot take it all", function()
+  it("does not overflow while the slow belt is carrying it away", function()
+    -- A slow belt with somewhere to go meters a fast one rather than blocking it: the
+    -- item at the head of the fast belt keeps moving, at the slow belt's pace, and leaves
+    -- at the slow belt's rate. Nothing is stuck, so nothing should come off. What backs up
+    -- behind that head item is the fast belt carrying less than it could, which is a
+    -- throughput problem and not this mod's business.
     local fast = {}
     for n = 0, 3 do fast[#fast + 1] = world.place("express-transport-belt", n, 0, E) end
     for n = 4, 15 do world.place("transport-belt", n, 0, E) end
     world.refresh()
     world.feed(fast)
     after_ticks(world.FEED + world.SETTLE, function()
-      assert.is_true(world.loose_near(3.5, 0, 2) > 0,
-        "a fast belt handing over to a slow one did not overflow at the join")
+      assert.are.equal(0, world.loose_near(3.5, 0, 2),
+        "a fast belt overflowed at a join the slow belt was keeping up with")
+    end)
+  end)
+
+  it("overflows once the slow belt is backed up too", function()
+    -- and when the slow belt has nowhere to go, the head of the fast belt stops dead
+    -- rather than being metered, which is the thing worth spilling over
+    local fast = {}
+    for n = 0, 3 do fast[#fast + 1] = world.place("express-transport-belt", n, 0, E) end
+    for n = 4, 5 do world.place("transport-belt", n, 0, E) end
+    world.refresh()
+    world.feed(fast)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0,
+        "a fast belt handing over to a blocked slow one did not overflow")
     end)
   end)
 

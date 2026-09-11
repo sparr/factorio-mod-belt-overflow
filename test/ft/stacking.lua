@@ -19,17 +19,28 @@ after_each(function()
 end)
 
 describe("a belt carrying stacks", function()
-  it("does not overflow while it still has room for more", function()
+  it("takes a whole stack off at once, rather than an item at a time", function()
+    -- How full the lane is does not come into it any more: a stack that has reached the end
+    -- and stopped is stuck whether there are three more behind it or none. What matters
+    -- here is that the whole stack comes off together, so the ground gets one pile of four
+    -- rather than four piles of one. Which needs the gathering setting asked for, since
+    -- what ships is an item at a time.
+    settings.global["belt_overflow_spill_stacks"] = { value = true }
     world.stacking(3)
     local belt = world.place("transport-belt", 0, 0, E)
     world.refresh()
-    -- one stack of four on a lane that holds four stacks: three quarters empty
     belt.get_transport_line(1).insert_at_back({ name = "iron-plate", count = 4 }, 4)
-    after_ticks(world.POLL * 4, function()
-      assert.are.equal(0, world.loose(),
-        "a belt carrying a single stack spilled as though it were full")
-      assert.are.equal(4, belt.get_transport_line(1).get_item_count(),
-        "the stack did not stay on the belt")
+    after_ticks(world.POLL * 6, function()
+      assert.are.equal(0, belt.get_transport_line(1).get_item_count(),
+        "the stack sat there instead of coming off")
+      local piles, items = 0, 0
+      for _, thing in pairs(world.surface().find_entities_filtered{
+          type = "item-entity", position = world.ORIGIN, radius = 10 }) do
+        piles = piles + 1
+        items = items + thing.stack.count
+      end
+      assert.are.equal(4, items, ("%d items reached the ground, not four"):format(items))
+      assert.are.equal(1, piles, ("they landed as %d piles, not one"):format(piles))
     end)
   end)
 

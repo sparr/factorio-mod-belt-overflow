@@ -1,13 +1,8 @@
 --- A belt switched off by a circuit condition.
 ---
---- This is a known gap rather than a puzzle. The mod decides whether a belt is the end of
---- the line by looking at what is built around it, and a belt that has been switched off
---- still has a belt ahead of it, so nothing is ever spilled: the items sit there for as
---- long as the condition stays false. A player watching it sees a full belt going nowhere,
---- which is the thing the mod exists to deal with.
----
---- Expect this to fail until the mod learns to ask whether a belt is running as well as
---- what is next to it.
+--- A belt that has been switched off is doing what it was told, so it keeps what is on it
+--- for as long as the condition stays false. What is behind it is a different matter: those
+--- belts have nowhere to put anything, and are dead ends for as long as this one is off.
 local world = require("test.ft.world")
 
 local E = defines.direction.east
@@ -15,14 +10,20 @@ local E = defines.direction.east
 before_each(world.clear)
 after_each(world.clear)
 
----A line of belts running east, the last of which is wired to a combinator that never
----satisfies its condition, so it is switched off.
+---A line of belts running east with one of them wired to a combinator that never satisfies
+---its condition, so that one is switched off and the rest are not.
+---
+---The switched off belt sits in the middle rather than at the end, so that everything the
+---mod does here is about the circuit and not about running out of belt.
+---@param at integer which belt along the line is the switched off one
 ---@return LuaEntity[] belts
 ---@return LuaEntity switched_off
-local function switched_off_line()
+---@return LuaEntity feeding the belt immediately behind it
+local function switched_off_line(at)
+  at = at or 5
   local belts = {}
-  for n = 0, 3 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
-  local last = belts[#belts]
+  for n = 0, 6 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+  local last = belts[at]
 
   local behaviour = last.get_or_create_control_behavior()
   --[[@cast behaviour LuaTransportBeltControlBehavior]]
@@ -39,7 +40,7 @@ local function switched_off_line()
     .connect_to(source.get_wire_connector(defines.wire_connector_id.circuit_red, true))
 
   world.refresh()
-  return belts, last
+  return belts, last, belts[at - 1]
 end
 
 describe("a belt a circuit has switched off", function()
@@ -53,12 +54,75 @@ describe("a belt a circuit has switched off", function()
     end)
   end)
 
-  it("overflows, because its items are going nowhere", function()
-    local belts = switched_off_line()
-    world.feed(belts)
+  ---Only the belts up to and including the switched off one are fed, so that anything found
+  ---past it got there by itself.
+  ---@param belts LuaEntity[]
+  local function feed_up_to_it(belts)
+    local upstream = {}
+    for n = 1, 5 do upstream[#upstream + 1] = belts[n] end
+    world.feed(upstream)
+  end
+
+  it("keeps its own items, since it was told to stop", function()
+    local belts, last = switched_off_line()
+    local held
+    feed_up_to_it(belts)
     after_ticks(world.FEED + world.SETTLE, function()
-      assert.is_true(world.loose() > 0,
-        "a belt switched off by a circuit held its items instead of overflowing")
+      -- Its own count is the claim: the mod takes nothing off a belt that was told to
+      -- stop. Where things are lying cannot settle it, because the belt behind this one is
+      -- a dead end and its pile spreads past here.
+      held = last.get_transport_line(1).get_item_count()
+        + last.get_transport_line(2).get_item_count()
+      assert.is_true(held > 0, "the switched off belt never got anything to hold")
+    end)
+    after_ticks(world.FEED + world.SETTLE + 120, function()
+      assert.are.equal(held, last.get_transport_line(1).get_item_count()
+        + last.get_transport_line(2).get_item_count(),
+        "a belt that was switched off was emptied while it sat there")
+    end)
+  end)
+
+  it("makes a dead end of the belt feeding it, which overflows beside itself", function()
+    local belts, _, feeding = switched_off_line()
+    feed_up_to_it(belts)
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_not_nil(storage.terminal_belts[feeding.unit_number],
+        "the belt feeding a switched off one was never taken for a dead end")
+      assert.is_true(world.loose_near(4, 0, 0.9) > 0,
+        "nothing came off the belt feeding one that had been switched off")
+      -- and it is that belt doing it, not one further back
+      assert.are.equal(0, world.loose_near(2, 0, 0.9),
+        "something came off a belt two or more back from the one switched off")
+    end)
+  end)
+
+  it("leaves the belts past the switched off one alone, since nothing reaches them",
+    function()
+      local belts = switched_off_line()
+      feed_up_to_it(belts)
+      after_ticks(world.FEED + world.SETTLE, function()
+        assert.are.equal(0, world.loose_near(6, 0, 0.9),
+          "something came off the far end, which nothing can be reaching")
+      end)
+    end)
+
+  it("makes a dead end of a belt side loading into it too", function()
+    -- Arriving from the side is the same problem as arriving from behind: a belt that has
+    -- been told to stop takes nothing, whichever way it is offered.
+    local belts, last = switched_off_line()
+    local side = world.place("transport-belt", 4, -1, defines.direction.south)
+    world.refresh()
+    world.feed({ side })
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.are.equal(defines.entity_status.disabled_by_control_behavior, last.status,
+        "the belt was not actually switched off, so the rest proves nothing")
+      assert.is_not_nil(storage.terminal_belts[side.unit_number],
+        "a belt side loading into a switched off one was never taken for a dead end")
+      assert.is_true(world.loose_near(4, -1, 1.2) > 0,
+        "nothing came off a belt side loading into one that had been switched off")
+      -- the line it was joining is untouched: nothing of the side belt's got onto it
+      assert.are.equal(0, belts[1].get_transport_line(1).get_item_count(),
+        "the line the side belt was joining carried something")
     end)
   end)
 end)

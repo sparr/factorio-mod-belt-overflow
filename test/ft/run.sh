@@ -27,6 +27,16 @@ if [[ ! -x node_modules/.bin/factorio-test ]]; then
 fi
 [[ -x "$factorio" ]] || { echo "no factorio binary at $factorio" >&2; exit 2; }
 
+# A local function used before it was defined reads as a call to a global that is nil.
+# Nothing catches it until that line is finally reached, which in a mod can be minutes into
+# a run on somebody's factory, so it is worth the second luacheck takes here.
+if command -v luacheck >/dev/null 2>&1; then
+    luacheck --quiet control.lua settings.lua data.lua prototypes test/ || {
+        echo "luacheck is unhappy; fix that before running the suite" >&2
+        exit 2
+    }
+fi
+
 # bo-tests carries no prototypes; it is the gate that keeps the fixtures from registering
 # on a player's machine. It is not on the mod portal, so the CLI cannot fetch it: put it
 # where the CLI looks and it will leave it alone.

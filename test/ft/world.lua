@@ -51,7 +51,6 @@ function world.clear()
       if thing.valid and thing.type ~= "character" then thing.destroy() end
     end
   end
-  local surface = world.surface()
   -- and tell the mod, so its caches do not keep pointing at what has gone
   remote.call("belt-overflow", "refreshData")
 end

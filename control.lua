@@ -49,11 +49,6 @@ local function refreshPolling()
 end
 refreshPolling()
 
----@param entity LuaEntity.UndergroundBelt
----@return boolean
-local function has_real_underground_neighbours(entity)
-  return entity and entity.valid and (entity.underground_belt_neighbour ~= nil) and entity.underground_belt_neighbour.type ~= 'entity-ghost'
-end
 
 
 local defines_direction = defines.direction
@@ -286,9 +281,6 @@ local function onTick(event)
           elseif entity.type=="splitter" then
             caps=line_caps.splitter
           end
-          ---
-          ---@type boolean[]
-          local ground_prefill = {}
           for i=1,#terminal_belt.lines do
             local line = terminal_belt.lines[i]
             -- debug(pos2s(pos)..' line '..line..':')
@@ -311,18 +303,7 @@ local function onTick(event)
               item_name = first.name
               itemstack = { name = item_name, count = first.count,
                 quality = first.quality and first.quality.name or nil }
-              if entity.type=="underground-belt" and
-                entity.belt_to_ground_type=="input" and
-                has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) and
-                line<3 then
-                -- track this for future reference, but don't overflow here
-                ground_prefill[line]=true
-              elseif entity.type=="underground-belt" and
-                entity.belt_to_ground_type=="input" and
-                has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) and
-                line>2 and not ground_prefill[line-2] then
-                -- do nothing, this won't overflow until the prior line overflows
-              else
+              do
                 -- debug("overflow "..e.type.." "..line.." "..tl.get_item_count())
                 -- overflow!
                 -- Where the item goes.

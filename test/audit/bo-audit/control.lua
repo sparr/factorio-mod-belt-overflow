@@ -73,6 +73,59 @@ local function caps_for(entity)
   return CAPS[entity.type]
 end
 
+---Every platform in the game, since what goes over the side of one is not on any ground.
+---@return LuaSpacePlatform[]
+local function platforms()
+  local found = {}
+  for _, surface in pairs(game.surfaces) do
+    if surface.platform then found[#found + 1] = surface.platform end
+  end
+  return found
+end
+
+---Forget what has already gone overboard, so that what is there later went over since.
+local function clear_ejected()
+  for _, platform in pairs(platforms()) do platform.clear_ejected_items() end
+end
+
+---Where each item thrown over the side this round went over.
+---
+---An ejected item drifts, so where it is now is not where it left. It carries the tick it
+---was made and the distance it moves each tick, which is enough to wind it back to the spot
+---it was thrown from, and that spot is the one a belt aims at.
+---@return table<string, MapPosition[]> by surface name
+---@return integer how many items in all
+local function ejected_origins()
+  local by_surface, total = {}, 0
+  for _, platform in pairs(platforms()) do
+    local name = platform.surface.name
+    local list = by_surface[name] or {}
+    for _, item in pairs(platform.ejected_items) do
+      local age = game.tick - item.creation_tick
+      list[#list + 1] = {
+        x = item.position.x - (item.movement.x or item.movement[1] or 0) * age,
+        y = item.position.y - (item.movement.y or item.movement[2] or 0) * age,
+      }
+      total = total + 1
+    end
+    by_surface[name] = list
+  end
+  return by_surface, total
+end
+
+---Was something thrown over the side from this spot?
+---@param origins MapPosition[]?
+---@param spot MapPosition
+---@return boolean
+local function thrown_from(origins, spot)
+  if not origins then return false end
+  for _, origin in pairs(origins) do
+    local dx, dy = origin.x - spot.x, origin.y - spot.y
+    if (dx * dx) + (dy * dy) <= 4 then return true end
+  end
+  return false
+end
+
 ---Whether anything at all is waiting to take items off this entity.
 ---@param entity LuaEntity
 ---@return boolean
@@ -260,59 +313,6 @@ local function overflowing(entity, surface, counts, origins)
   return false
 end
 
----Every platform in the game, since what goes over the side of one is not on any ground.
----@return LuaSpacePlatform[]
-local function platforms()
-  local found = {}
-  for _, surface in pairs(game.surfaces) do
-    if surface.platform then found[#found + 1] = surface.platform end
-  end
-  return found
-end
-
----Forget what has already gone overboard, so that what is there later went over since.
-local function clear_ejected()
-  for _, platform in pairs(platforms()) do platform.clear_ejected_items() end
-end
-
----Where each item thrown over the side this round went over.
----
----An ejected item drifts, so where it is now is not where it left. It carries the tick it
----was made and the distance it moves each tick, which is enough to wind it back to the spot
----it was thrown from, and that spot is the one a belt aims at.
----@return table<string, MapPosition[]> by surface name
----@return integer how many items in all
-local function ejected_origins()
-  local by_surface, total = {}, 0
-  for _, platform in pairs(platforms()) do
-    local name = platform.surface.name
-    local list = by_surface[name] or {}
-    for _, item in pairs(platform.ejected_items) do
-      local age = game.tick - item.creation_tick
-      list[#list + 1] = {
-        x = item.position.x - (item.movement.x or item.movement[1] or 0) * age,
-        y = item.position.y - (item.movement.y or item.movement[2] or 0) * age,
-      }
-      total = total + 1
-    end
-    by_surface[name] = list
-  end
-  return by_surface, total
-end
-
----Was something thrown over the side from this spot?
----@param origins MapPosition[]?
----@param spot MapPosition
----@return boolean
-local function thrown_from(origins, spot)
-  if not origins then return false end
-  for _, origin in pairs(origins) do
-    local dx, dy = origin.x - spot.x, origin.y - spot.y
-    if (dx * dx) + (dy * dy) <= 4 then return true end
-  end
-  return false
-end
-
 local function count_ground()
   local total = 0
   for _, surface in pairs(game.surfaces) do
@@ -480,8 +480,6 @@ local function seed()
     for key, value in pairs(extra or {}) do args[key] = value end
     return surface.create_entity(args)
   end
-  local E, S = defines.direction.east, defines.direction.south
-
   surface.request_to_generate_chunks(origin, 2)
   surface.force_generate_chunk_requests()
   for _, thing in pairs(surface.find_entities_filtered{ position = origin, radius = 40 }) do

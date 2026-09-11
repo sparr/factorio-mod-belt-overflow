@@ -86,3 +86,57 @@ describe("a belt on an island in a lake", function()
     end)
   end)
 end)
+
+describe("a belt aimed at a hole that is not on a space platform", function()
+  it("keeps what it is carrying rather than dropping it into nothing", function()
+    -- Only a space platform can throw something clear of itself. The same tile on a planet
+    -- is not somewhere to put an item, it is somewhere an item would cease to exist.
+    -- Nothing in the game puts it there, but a mod may, and a belt that quietly eats iron
+    -- plates would be a poor answer to it.
+    -- the tile only exists with Space Age loaded, and without it there is no hole to make
+    if not prototypes.tile["empty-space"] then return end
+    local surface = world.elsewhere()
+    local hole = {}
+    for x = 2, 12 do
+      for y = -6, 6 do
+        hole[#hole + 1] = { name = "empty-space", position = { world.at(x, y).x,
+          world.at(x, y).y } }
+      end
+    end
+    surface.set_tiles(hole)
+    assert.is_nil(surface.platform, "the test surface turned out to be a platform")
+    assert.is_true(surface.get_tile(world.at(3, 0).x, world.at(3, 0).y)
+      .collides_with("empty_space"), "the hole was not laid")
+
+    local belt = world.place("transport-belt", 0, 0, E, { surface = surface })
+    world.place("transport-belt", 1, 0, E, { surface = surface })
+    world.refresh()
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function()
+        for line = 1, 2 do
+          if belt.get_transport_line(line).insert_at_back{ name = "iron-plate", count = 1 } then
+            put = put + 1
+          end
+        end
+      end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      local on_belts, loose = 0, 0
+      for _, thing in pairs(surface.find_entities_filtered{
+          position = world.ORIGIN, radius = 40 }) do
+        if thing.type == "item-entity" and thing.stack.valid_for_read then
+          loose = loose + thing.stack.count
+        elseif thing.type == "transport-belt" then
+          for line = 1, 2 do
+            on_belts = on_belts + thing.get_transport_line(line).get_item_count()
+          end
+        end
+      end
+      assert.is_true(put > 0, "nothing was put on the belt at all")
+      assert.are.equal(put, on_belts + loose,
+        ("%d items went on; %d are on the belts and %d on the ground"):format(
+          put, on_belts, loose))
+    end)
+  end)
+end)

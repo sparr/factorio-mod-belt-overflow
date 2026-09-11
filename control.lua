@@ -585,15 +585,21 @@ local function onTick(event)
                     -- what happens to anything else that goes over an edge. eject_item is
                     -- what the inserters themselves use, and the item drifts away and is
                     -- gone. Asked of the tile rather than by name, so anything that is a
-                    -- hole in the world counts; a hole that is not on a platform simply
-                    -- takes the item, there being nothing to eject it with.
+                    -- hole in the world counts, whatever a mod calls it.
+                    --
+                    -- Only a platform can throw something clear, though. A hole anywhere
+                    -- else is not somewhere to put an item, it is somewhere an item would
+                    -- cease to exist, so this leaves it alone and lets spilling look for
+                    -- ground further out instead. Nothing in the game puts that tile on a
+                    -- planet, but a mod may, and the mod that eats your iron plates should
+                    -- not be this one.
                     local aimed_at = entity.surface.get_tile(spill_pos[1], spill_pos[2])
                     if aimed_at.valid and aimed_at.collides_with("empty_space") then
                       local platform = entity.surface.platform
                       if platform then
                         platform.eject_item(itemstack, spill_pos, {ahead[1], ahead[2]})
+                        placed = true
                       end
-                      placed = true
                     end
 
                     -- Adding to the pile this belt made last time, rather than starting a

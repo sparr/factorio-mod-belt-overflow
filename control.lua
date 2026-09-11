@@ -1049,6 +1049,25 @@ script.on_event(defines.events.script_raised_destroy, onRemoveEntity)
 
 script.on_event(defines.events.on_player_rotated_entity, onPlaceEntity)
 
+---Something about a belt may have changed that nothing tells the mod about directly.
+---
+---There is no event for a wire being connected, nor for a circuit condition being set, and
+---yet a belt that has been told it may be stopped makes a dead end of everything feeding
+---it. What there is is the moment a player closes the window they set the condition in, and
+---the two ways settings arrive by copying. A belt wired up by a script with none of these
+---raised is still missed, and waits for something near it to change.
+---@param event EventData.on_gui_closed|EventData.on_entity_settings_pasted
+local function onSettingsMayHaveChanged(event)
+  local entity = event.entity or event.destination
+  if entity and entity.valid then
+    onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
+  end
+end
+
+script.on_event(defines.events.on_gui_closed, onSettingsMayHaveChanged)
+script.on_event(defines.events.on_entity_settings_pasted, onSettingsMayHaveChanged)
+script.on_event(defines.events.on_blueprint_settings_pasted, onSettingsMayHaveChanged)
+
 script.on_event(defines.events.on_pre_player_mined_item, onRemoveEntity)
 script.on_event(defines.events.on_robot_pre_mined, onRemoveEntity)
 script.on_event(defines.events.on_entity_died, onRemoveEntity)

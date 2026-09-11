@@ -130,3 +130,37 @@ describe("a belt a circuit has switched off", function()
     end)
   end)
 end)
+
+describe("a belt wired up after the mod has already looked at the line", function()
+  it("is noticed when the setting is pasted onto it", function()
+    -- Nothing tells a mod that a wire has been connected or a condition set, so a belt
+    -- that becomes circuit controlled after the mod last read the map would otherwise be
+    -- invisible, and the belts feeding it would go on thinking they had somewhere to put
+    -- things. Three moments are heard: a player closing the window they set the condition
+    -- in, settings copied from another entity, and a blueprint pasted over it. Only the
+    -- second can be brought about from a test, since the window closing cannot be raised
+    -- by a script and a blueprint paste needs a player holding one.
+    local belts = {}
+    for n = 0, 6 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    world.refresh()
+    local feeding = belts[4]
+    assert.is_nil(storage.terminal_belts[feeding.unit_number],
+      "a belt in the middle of a working line was already being watched")
+
+    -- a belt off to one side, set up to be switched off, to copy the settings from
+    local pattern = world.place("transport-belt", 0, 6, E)
+    local behaviour = pattern.get_or_create_control_behavior()
+    --[[@cast behaviour LuaTransportBeltControlBehavior]]
+    behaviour.circuit_enable_disable = true
+    behaviour.circuit_condition = { comparator = "=",
+      first_signal = { type = "virtual", name = "signal-A" }, constant = 1 }
+    -- still nothing heard: the mod has no way to know that happened
+    assert.is_nil(storage.terminal_belts[feeding.unit_number],
+      "the mod somehow heard about a condition being set on another belt")
+
+    belts[5].copy_settings(pattern, world.player())
+    assert.is_not_nil(storage.terminal_belts[feeding.unit_number],
+      "pasting the setting on did not make the mod look at what feeds it")
+  end)
+end)
+

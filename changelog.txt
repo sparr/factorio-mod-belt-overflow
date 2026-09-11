@@ -22,7 +22,7 @@ Version: 2.1.2
     - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
     - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
   Info:
-    - A belt switched off by a circuit is noticed when it is wired up rather than when the circuit changes its mind, so a belt wired after the mod last read the map is missed until something near it changes
+    - A belt that a circuit may switch off is noticed when its window is closed, when settings are pasted onto it, or when a blueprint is stamped over it. Nothing reports a wire being connected, so a belt wired up by another mod with none of those happening is missed until something near it changes
     - Much of how the mod works out where a belt ends, and where what comes off it lands, is now asked of the game rather than worked out from the map around each belt
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1

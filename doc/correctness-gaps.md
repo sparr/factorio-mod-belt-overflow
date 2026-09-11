@@ -1,0 +1,145 @@
+# What this mod still gets wrong
+
+Written 2026-09-11, against `487fdfe`. Every entry says what the gap is, what has to happen
+to hit it, how long it lasts, and what would close it. Anything fixed stops being a gap and
+leaves this file, so a stale entry here is itself a bug.
+
+The mod works in two halves, and every gap belongs to one of them:
+
+- **the registry** — which belts might be dead ends, worked out when something changes near
+  a belt and when the whole map is read
+- **the reading** — whether a watched belt is being held up, asked of its front item once
+  every time the belt could have brought one item length along
+
+A gap is either *the registry not hearing about a change*, or *the reading being late*.
+
+## Delays, by design
+
+### A belt with nothing on it is looked at up to a second apart
+
+**Trigger:** any watched belt whose lanes are all empty. It is looked at half as often for
+each reading that finds nothing, up to once a second.
+
+**Effect:** when items arrive at it, up to a second passes before the first one is shed.
+
+**Duration:** bounded at 60 ticks. A belt carrying anything at all is never left this long,
+because that would leave surplus on it and back the line up further than it should.
+
+**Deliberate.** This is the one delay accepted as the price of not reading nine thousand
+lanes a tick.
+
+### A reading is put off while the front item still has ground to cover
+
+**Trigger:** every watched lane's front item is far enough from the end that the belt could
+not have carried it off yet.
+
+**Effect:** none. The window a lane is judged over grows to match, and what was written down
+is kept, so the reading that does happen acts on the whole stretch.
+
+**Duration:** never longer than the delay above.
+
+## The registry not hearing
+
+### A script that builds or destroys without saying so
+
+**Trigger:** another mod calling `create_entity` or `destroy` without `raise_built` or
+`raise_destroy`. Six tests in `lifecycle.lua` record this and are red on purpose.
+
+**Effect:** a belt built this way is never watched, so it never overflows. A belt destroyed
+this way leaves the belt behind it believing it still has somewhere to go.
+
+**Duration:** until something else changes nearby, or the map is read again.
+
+**Would close it:** nothing available. There is no event, and the mod cannot be told about
+something that chose not to say anything. A rolling rescan would bound it to one sweep.
+
+### Another mod wiring a belt to a circuit by script
+
+**Trigger:** a script setting `circuit_enable_disable` on a belt, raising none of the three
+moments the mod listens for — the player closing the belt's window, settings pasted onto it,
+a blueprint stamped over it.
+
+**Effect:** the belts feeding it are not dead ends as far as the mod knows, so when the
+circuit stops that belt they back up silently.
+
+**Duration:** until something near them changes, or the map is read again.
+
+**Would close it:** nothing directly. No event in the game mentions wires or circuits.
+
+### A script changing a belt's direction, or connecting a linked belt pair
+
+**Trigger:** `entity.direction = ...` or `connect_linked_belts` from another mod. A player
+rotating or flipping a belt is heard; a script doing the same silently is not.
+
+**Effect:** what feeds what changes without the registry being told.
+
+**Duration:** until something near it changes, or the map is read again.
+
+## The reading being wrong
+
+### An item put on a belt by something other than the belt behind it
+
+**Trigger:** an inserter, a loader, or a script dropping an item nearer the end of a lane
+than the item already at its front, between two readings.
+
+**Effect:** none any more, but the case is narrow enough to be worth watching. The front
+item's id changing is read as a departure unless the new front is *nearer* the end than the
+old one, which is what tells an arrival from a departure. A test covers an inserter filling
+a dead end.
+
+**Residual:** an arrival that lands at exactly the position the departing item vacated is
+indistinguishable from a departure. It costs one reading.
+
+### An item spilled onto a belt that is not the one it was aimed at
+
+**Trigger:** the tile a belt aims at will not take the item, spilling searches outward, and
+what it finds is another belt rather than bare ground.
+
+**Effect:** spilling makes no entity when an item lands on a belt, so the mod cannot tell
+that from nothing having happened. It checks whether the item came back to the belt it left,
+and whether a belt stands where it was aimed, but a belt further out is neither.
+
+**Consequence:** the item is counted as not placed and put back on the belt it came from,
+having also been put on the other belt. **This is the one remaining way the mod can make an
+item that did not exist.** It needs no ground within reach and another belt just outside the
+aimed tile.
+
+**Would close it:** spilling with belts refused, so the answer is unambiguous, and handing
+the item to a neighbouring belt deliberately. That was tried and reverted: it means choosing
+where on the neighbour's line the item goes, and the only available answer puts it at the
+back of a merged run, which can be a long way upstream.
+
+### A belt whose speed is not what its prototype says
+
+**Trigger:** another mod changing belt speed at runtime, if that is possible.
+
+**Effect:** the window a lane is judged over is wrong, so the mod spills too eagerly or not
+enough. Speed is remembered per belt when it is first watched and per prototype name.
+
+**Note:** quality does *not* affect belt speed — checked, `QualityPrototype` has no
+multiplier for it — so quality belts are safe.
+
+### An item id reused
+
+**Trigger:** enough items passing over belts for a `uint32` to wrap.
+
+**Effect:** a reading could take a new item for the one that was there, and call a working
+belt held up.
+
+**Unverified.** Nothing has been measured about how ids are allocated or whether they are
+reused.
+
+## Instrument, not mod
+
+### The audit has not run against the current reading
+
+The three-round audit last ran against a criterion that has since been replaced twice. Its
+numbers describe a mod that no longer exists.
+
+### The audit judges by what is lying near a belt
+
+It looks three tiles from where a belt aims. The mod tops up the pile it made last time
+rather than making a new one, so most spills leave nothing new at the spot, and a pile can
+be some tiles off after an outward search. Too wide and a belt is credited with its
+neighbour's overflow; too narrow and a working belt is reported. If it starts letting misses
+through, the honest fix is for the mod to say where it put things.

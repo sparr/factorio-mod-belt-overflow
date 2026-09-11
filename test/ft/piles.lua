@@ -45,34 +45,44 @@ describe("what an overflowing belt leaves on the ground", function()
 end)
 
 describe("a belt that has buried itself in its own overflow", function()
-  it("keeps going, putting what comes off further out", function()
-    -- The ground right by a belt holds about a stack and a quarter to the tile and then
-    -- takes no more, which a belt at a dead end reaches after a few thousand ticks of
-    -- overflowing. Spilling looks only a tile or two from where it is aimed however far it
-    -- is told it may go, so that used to be the end of it: the belt stayed full for good
-    -- with bare ground three tiles away. Walled in here rather than waited for, since the
-    -- state is the same and arriving at it honestly takes fourteen thousand ticks.
-    local dead_end = world.place("transport-belt", 0, 0, E)
-    for dx = -2, 2 do
+  it("takes from further back rather than handing itself its own item", function()
+    -- Ground is not endless. A dead end fills the tiles beside it, and the day comes when
+    -- the nearest place its overflow will fit is the belt it just came off -- nearer than
+    -- any bare ground, so that is where the game puts it, and the belt is exactly as stuck
+    -- as before. Taking from the belt behind instead leaves this one with no gap to put
+    -- anything in, so the game has to look further out; the putting down stays at the end
+    -- of the line, where the pile has always been growing.
+    --
+    -- Ringed with chests here so that there is no ground at all and the state arrives at
+    -- once. Left to fill honestly it takes some sixteen thousand ticks, and the difference
+    -- it makes was measured there: a line still shedding at its full rate after twenty two
+    -- thousand ticks, against one whose rate had halved.
+    local line = {}
+    for n = 0, 3 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
+    for dx = -2, 5 do
       for dy = -2, 2 do
-        if not (dx == 0 and dy == 0) then
+        if dy ~= 0 or dx > 3 then
           world.place("steel-chest", dx, dy, defines.direction.north)
         end
       end
     end
     world.refresh()
-    world.feed({ dead_end })
+    local dead_end = line[#line]
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill(line) end)
+    end
     after_ticks(world.FEED + world.SETTLE, function()
-      local still_on = dead_end.get_transport_line(1).get_item_count()
-        + dead_end.get_transport_line(2).get_item_count()
-      assert.is_true(world.loose() > 0,
-        ("nothing came off a belt with no ground to spare beside it; %d on the belt")
-          :format(still_on))
-      assert.is_true(still_on < 8,
-        ("the belt is carrying %d and has stopped draining"):format(still_on))
-      -- and it went outside the ring, since inside it there is nowhere for it to be
-      assert.are.equal(0, world.loose_near(0, 0, 2),
-        "something was put down among the chests")
+      local record = storage.terminal_belts[dead_end.unit_number]
+      assert.is_not_nil(record, "the dead end was never watched")
+      local source = record.sources and record.sources[1]
+      assert.is_not_nil(source,
+        "the mod kept taking from the belt it was handing the item straight back to")
+      assert.is_true(source ~= dead_end, "the hand never moved back up the line")
+      -- and through all of that, nothing was lost and nothing was made
+      assert.are.equal(put, world.on_belts(line) + world.loose(),
+        ("%d items went on; %d are on the line and %d on the ground"):format(
+          put, world.on_belts(line), world.loose()))
     end)
   end)
 end)

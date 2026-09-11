@@ -5,6 +5,8 @@
 ---@field indicator? uint64 the id of the mark drawn over this belt, if any
 ---@field edges? { [integer]: MapPosition } the hole in the world this lane last used
 ---@field heads? { [integer]: number } where the front item on each lane sat at the last look
+---@field sources? { [integer]: BeltLikeEntity } which belt each lane is being taken from
+---@field reaches? { [integer]: number } how far the last spill on each lane landed
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
 
@@ -83,6 +85,10 @@ end
 --- hundred thousand belts is three hundred thousand tables for nothing. Nothing keeps it:
 --- an empty answer is only ever counted, never stored.
 local NO_LINES = {}
+
+--- The kinds of thing this mod has an opinion about.
+local BELT_TYPES = {["transport-belt"]=true, ["underground-belt"]=true,
+                    ["linked-belt"]=true, ["splitter"]=true}
 
 --- The two kinds of loader. A loader is not a belt: it moves what its chest will take and
 --- no more, so a lane handing over to one has nowhere to go the moment that chest is full.
@@ -356,6 +362,41 @@ local function remembered_void(terminal_belt, line, surface, from)
   return found
 end
 
+---The belt feeding this one, if there is exactly one worth following back to.
+---
+---Used when a dead end has buried itself: what comes off it has to come from somewhere, and
+---the belt behind is holding the same jam. A side load has more than one feeder and there
+---is no one belt behind, so those are left alone.
+---@param entity BeltLikeEntity
+---@return BeltLikeEntity?
+local function belt_behind(entity)
+  local feeders = (entity.belt_neighbours or {}).inputs or {}
+  local only
+  for i = 1, #feeders do
+    local feeder = feeders[i]
+    if BELT_TYPES[feeder.type] then
+      if only then return nil end
+      only = feeder
+    end
+  end
+  if entity.type == "underground-belt" and entity.belt_to_ground_type == "output" then
+    -- the buried run is what feeds an exit, and its far half is the belt behind
+    only = entity.underground_belt_neighbour or only
+  end
+  return only
+end
+
+---How far apart two spots are.
+---@param a MapPosition|Vector
+---@param b MapPosition|Vector
+---@return number
+local function apart(a, b)
+  local ax, ay = a.x or a[1], a.y or a[2]
+  local bx, by = b.x or b[1], b.y or b[2]
+  local dx, dy = ax - bx, ay - by
+  return math.sqrt((dx * dx) + (dy * dy))
+end
+
 ---Forget a terminal belt.
 ---
 ---Keyed by surface as well as position: every planet and every space platform has its own
@@ -436,8 +477,20 @@ local function onTick(event)
             % poll_interval_of(entity)) == 1
           for i=1,#terminal_belt.lines do
             local line = terminal_belt.lines[i]
-            -- debug(pos2s(pos)..' line '..line..':')
-            local tl = entity.get_transport_line(line)
+            -- Where this lane's items are being taken from. Usually this belt, but a belt
+            -- that has buried itself in its own overflow reaches a point where the only
+            -- room left is the belt itself, and handing it its own item back changes
+            -- nothing. So the taking moves back up the line a belt at a time while the
+            -- putting down stays at the end of it, and the pile keeps growing outward from
+            -- where it always was.
+            terminal_belt.sources = terminal_belt.sources or {}
+            local source = terminal_belt.sources[line]
+            if source == nil or not source.valid then source = entity end
+            local source_line = line
+            if source ~= entity then
+              source_line = math.min(line, LANES[source.type] or 2)
+            end
+            local tl = source.get_transport_line(source_line)
             local item_name --[[@type string]]
             ---@type ItemStackDefinition
             local itemstack
@@ -466,7 +519,7 @@ local function onTick(event)
             terminal_belt.heads[line] = front and front.position or nil
             local advance = (front and was) and (was - front.position) or nil
             if comparing and advance and advance >= 0
-                and advance < belt_speed_of(entity) - NOT_MOVED then
+                and advance < belt_speed_of(source) - NOT_MOVED then
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things
@@ -522,6 +575,9 @@ local function onTick(event)
                   if taken > 0 then
                     itemstack.count = taken
                     local placed = false
+                    --- where a spill that landed ended up, for telling whether the ground
+                    --- near the belt is opening up again
+                    local landed_at
 
                     -- Aimed over the side of a space platform? Then it goes over the side.
                     -- Spilling would not: it looks outward for somewhere it can put the
@@ -555,6 +611,7 @@ local function onTick(event)
                           and heap.quality.name == (itemstack.quality or "normal")
                           and heap.count + itemstack.count <= heap.prototype.stack_size then
                         heap.count = heap.count + itemstack.count
+                        landed_at = pile.position
                         placed = true
                       end
                     end
@@ -578,7 +635,10 @@ local function onTick(event)
                         drop_full_stack = true,
                         max_radius = spill_reach,
                       }
-                      if made[1] then terminal_belt.piles[line] = made[1] end
+                      if made[1] then
+                        terminal_belt.piles[line] = made[1]
+                        landed_at = made[1].position
+                      end
                       returned = items_on(entity) > before
                       placed = #made > 0
                       if not placed and not returned then
@@ -623,6 +683,33 @@ local function onTick(event)
                     if not placed and not returned then
                       -- nothing would take it, so it goes back where it came from
                       tl.insert_at_back(itemstack)
+                    end
+
+                    -- Whether to keep taking from here, or from further back.
+                    --
+                    -- An item put down on the belt this is aimed past is no use: that belt
+                    -- is the jam. Taking from the belt behind instead keeps the pile
+                    -- growing from the same spot while the line behind it drains, and the
+                    -- hand moves back again each time the same thing happens.
+                    --
+                    -- Coming back is the other half of it. Every spill that lands is
+                    -- measured from where it was aimed, and the pile only ever grows
+                    -- outward, so a landing nearer than the last one means ground has
+                    -- opened up close to the belt again -- something was picked up, or
+                    -- built over, or the pile was mined. Then the hand goes back to the end
+                    -- of the line where it belongs.
+                    terminal_belt.reaches = terminal_belt.reaches or {}
+                    if returned and not placed then
+                      terminal_belt.sources[line] = belt_behind(source) or source
+                    elseif landed_at then
+                      local reach = apart(landed_at, spill_pos)
+                      local before_reach = terminal_belt.reaches[line]
+                      if before_reach and reach < before_reach - NOT_MOVED then
+                        terminal_belt.sources[line] = nil
+                        terminal_belt.reaches[line] = nil
+                      else
+                        terminal_belt.reaches[line] = reach
+                      end
                     end
                   end
 
@@ -671,10 +758,6 @@ end
 ---@class params_entity_removal
 ---@field entity BeltLikeEntity The entity to check the neighbors of
 ---@field removal boolean Is the entity being checked because it's being removed?
-
---- The kinds of thing this mod has an opinion about.
-local BELT_TYPES = {["transport-belt"]=true, ["underground-belt"]=true,
-                    ["linked-belt"]=true, ["splitter"]=true}
 
 ---Look again at everything whose answer could have changed because this entity did.
 ---

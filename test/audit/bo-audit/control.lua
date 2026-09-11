@@ -227,6 +227,21 @@ local AHEAD = { [N] = {0,-1}, [E] = {1,0}, [S] = {0,1}, [W] = {-1,0} }
 ---tested rather than a wider look that turns up a neighbour.
 local AT_SPOT = 0.4
 
+---How far from the spot to look for evidence that a belt spilled.
+---
+---Wider than the spot itself, because what the mod puts down does not always land there.
+---Spilling searches outward when the tile it is aimed at will not take the item, and the
+---mod then remembers that pile and tops it up rather than making a new one, so every spill
+---after the first leaves no new thing to find and the pile may be some tiles off. The
+---ground is swept clean at the start of the short stretch this judges, so anything lying
+---within reach of a belt was spilled during it.
+---
+---It is a compromise and worth knowing as one: too wide and a belt gets the credit for its
+---neighbour's overflow, too narrow and a working belt is reported for doing nothing. If
+---this starts letting misses through, the honest fix is to make the mod say where it put
+---things rather than to keep widening the circle.
+local EVIDENCE_REACH = 3
+
 ---Where the mod would put an item coming off this lane.
 ---
 ---Worked out the way the mod works it out, from the engine: position 0 on a transport line
@@ -304,7 +319,7 @@ local function overflowing(entity, surface, counts, origins)
     if count > 0 then
       local spot = spill_spot(entity, line)
       if #surface.find_entities_filtered{
-          type = "item-entity", position = spot, radius = 1.5 } > 0 then
+          type = "item-entity", position = spot, radius = EVIDENCE_REACH } > 0 then
         return true
       end
       if thrown_from(origins, spot) then return true end
@@ -376,7 +391,7 @@ local function audit(round_name)
       -- spilling looks outward from the spot it is aimed at, so over water or over
       -- anything taken up the item ends up some tiles away: look where one actually goes
       if landed and #surface.find_entities_filtered{
-          type = "item-entity", position = landed, radius = 1.5 } > 0 then
+          type = "item-entity", position = landed, radius = EVIDENCE_REACH } > 0 then
         spilling = true
       end
     end

@@ -20,7 +20,7 @@ local util = require("util")
 ---fields at file scope to please the language server now fails outright: there is nothing
 ---to index yet. A class does the same job without running anything.
 ---@class BeltOverflowStorage
----@field terminal_belts { [uint]: Array2D<TerminalBelt> } every belt that might be the start of an overflow, by surface index then position
+---@field terminal_belts { [uint]: TerminalBelt } every belt that might be the start of an overflow, by unit number
 ---
 ---Nothing is assigned here on purpose. Writing to storage while control.lua is being read
 ---would either do nothing or replace the engine's own table with whatever it happens to
@@ -176,6 +176,92 @@ local function find_belt_at(surface,pos,ghosts)
   return nil
 end
 
+--- No lines, which is the answer for nearly every belt on a map: they feed the next belt
+--- along and that is that. Shared, because building a fresh empty table for each of three
+--- hundred thousand belts is three hundred thousand tables for nothing. Nothing keeps it:
+--- an empty answer is only ever counted, never stored.
+local NO_LINES = {}
+
+---Whether what a belt feeds will refuse what it is carrying, which is what makes the belt
+---the end of its line.
+---@param entity BeltLikeEntity
+---@param entity_direction DirectionInteger
+---@param target BeltLikeEntity
+---@param entity_to_ignore BeltLikeEntity?
+---@return boolean
+local function target_refuses(entity, entity_direction, target, entity_to_ignore)
+  local target_direction = target.direction
+  -- fast belts can overflow onto slow belts
+  if belt_speed_of(entity) > belt_speed_of(target) then return true end
+  -- nothing accepts connections from the front
+  if math.abs(target_direction - entity_direction)==S then return true end
+  local target_type = target.type
+  -- outputs don't accept connections from behind
+  if ((target_type=="underground-belt" and target.belt_to_ground_type=="output")
+    or (target_type=="linked-belt" and target.linked_belt_type=="output"))
+    and target_direction==entity_direction then
+    return true
+  end
+  -- splitters don't accept connections from the side or front
+  if target_type=="splitter" and target_direction~=entity_direction then return true end
+  -- anything taking this head on takes it
+  if target_direction==entity_direction then return false end
+
+  -- insertion from the side can be terminal. Belts can be curves; anything else must be
+  -- side loaded and so is a dead end for whatever is trying to get on.
+  if target_type~="transport-belt" then return true end
+
+  ---Is there a belt feeding into the start or other side of the target belt?
+  local belt_behind_target = false
+  local entity_position = entity.position
+  local rotated = rotate_pos({0,1},target_direction)
+  local tpxd,tpyd = rotated.pos[1], rotated.pos[2]
+  rotated = rotate_pos({0,-2},entity_direction)
+  local pxd,pyd = rotated.pos[1], rotated.pos[2]
+  local bpd = {
+    {pos={target.position.x+tpxd,target.position.y+tpyd},dir=target_direction},
+    {pos={entity_position.x+pxd,entity_position.y+pyd},dir=(entity_direction+S)%DIRECTIONS}
+  }
+  for _,bpos in pairs(bpd) do
+    local candidate = find_belt_at(entity.surface, bpos.pos, true)
+    if candidate ~= nil and candidate ~= entity_to_ignore then
+      -- inputs don't cause T junctions when pointed at transport belts
+      if not (
+        ((candidate.type == "underground-belt" or (candidate.type == "entity-ghost" and candidate.ghost_type == "underground-belt")) and candidate.belt_to_ground_type == "input") or
+        ((candidate.type == "linked-belt"      or (candidate.type == "entity-ghost" and candidate.ghost_type == "linked-belt"     )) and candidate.linked_belt_type    == "input")
+      ) then
+        if candidate.direction == bpos.dir then
+          belt_behind_target = true
+        end
+        break
+      end
+    end
+    if belt_behind_target then break end
+  end
+  -- a target with nothing feeding it from behind curves to meet this belt, rather than
+  -- being side loaded, and a belt that curves is not a dead end
+  return belt_behind_target
+end
+
+---What this belt feeds, as far as the mod is concerned.
+---
+---The engine has kept the answer all along, and anything but a splitter feeds one thing at
+---most. Ghosts are among the neighbours and are not belts: they have no belt speed and
+---nothing rides them. Loaders are among them too, and leaving them out is what keeps a
+---belt feeding a loader a dead end, which it is whenever that loader's chest is full.
+---@param entity BeltLikeEntity
+---@return BeltLikeEntity?
+local function what_it_feeds(entity)
+  for _,out in pairs(((entity.belt_neighbours or {}).outputs or {})) do
+    local kind = out.type
+    if kind == "transport-belt" or kind == "underground-belt"
+        or kind == "linked-belt" or kind == "splitter" then
+      return out--[[@as BeltLikeEntity]]
+    end
+  end
+  return nil
+end
+
 ---Identify which transport lines on a BeltLikeEntity are potentially terminal
 ---@param args check_and_update_entity_param
 ---@return integer[] lines Indices of the terminal belt lines
@@ -183,12 +269,12 @@ local function terminal_belt_lines(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
   local entity_type = entity.type
-  if entity == entity_to_ignore then return {} end
+  if entity == entity_to_ignore then return NO_LINES end
   if entity_type == "underground-belt" and
     entity.belt_to_ground_type == "input" then
     if has_real_underground_neighbours(entity--[[@as LuaEntity.UndergroundBelt]]) and entity.underground_belt_neighbour ~= entity_to_ignore then
       -- underground input can't be terminal if the output exists and isn't being removed
-      return {}
+      return NO_LINES
     else
       -- and is always terminal if it has no output
       return {1, 2, 3, 4}
@@ -198,7 +284,7 @@ local function terminal_belt_lines(args)
     entity.linked_belt_type == "input" then
     if has_real_linked_neighbours(entity--[[@as LuaEntity.LinkedBelt]]) and entity.linked_belt_neighbour ~= entity_to_ignore then
       -- linked input can't be terminal if the output exists and isn't being removed
-      return {}
+      return NO_LINES
     else
       -- and is always terminal if it has no output
       return {1, 2}
@@ -206,153 +292,42 @@ local function terminal_belt_lines(args)
   end
   ---@type DirectionInteger
   local entity_direction = entity.direction
-  ---@type Vector
-  local entity_position = entity.position
-  local entity_position_x, entity_position_y = entity_position.x, entity_position.y
-  -- debug(dir)
-  -- debug(pos)
-  entity_position[1] = entity_position_x
-  entity_position[2] = entity_position_y
-  ---The position(s) and line indices to check for terminal-ness on this entity
-  ---@type { pos: Vector, lines: integer[] }[]
-  local to_check = {}
-  if entity_type=="splitter" then
-    -- the center of a splitter is half a tile off from the center of either of its two tiles we might be checking
-    local rotated = rotate_pos({-0.5,0},entity_direction)
-    local dx,dy = rotated.pos[1], rotated.pos[2]
-    to_check = {
-      {pos={entity_position_x+dx,entity_position_y+dy},lines={5,6}},
-      {pos={entity_position_x-dx,entity_position_y-dy},lines={7,8}}
-    }
-  elseif entity_type=="underground-belt" and
-    entity.belt_to_ground_type=="input" then
-    -- TODO this might be redundant with early returns above, and might be wrong. investigate.
-    to_check = {{pos=entity_position,lines={3,4}}}
-  else
-    to_check = {{pos=entity_position,lines={1,2}}}
-  end
-  if #to_check>0 then
-    ---The line indices identified as terminal
-    ---@type integer[]
-    local result_lines = {}
-    ---Add line indices to `result_lines`
-    ---@param lines integer[]
-    local function result(lines)
-      for _,line in pairs(lines) do
-        result_lines[#result_lines+1] = line
-      end
-    end
-    -- following code originally copied from https://github.com/sparr/factorio-mod-belt-combinators
-    -- What this belt feeds, according to the engine, which has kept the answer all along.
-    -- Anything but a splitter feeds one thing at most: a belt hands over to whatever is in
-    -- front of it, and belt_neighbours leaves out the far end of an underground, which is
-    -- dealt with above. A splitter feeds two, and which is which depends on the side, so
-    -- that one is still looked up by position.
-    --
-    -- Something that will not take what this belt is carrying -- a belt nose to nose with
-    -- it, the closed end of an underground, the side of a splitter -- is not among them,
-    -- and reads here as nothing ahead, which is the same answer the old way arrived at
-    -- after finding it and working out that it would not do.
-    local fed = nil
-    if entity_type ~= "splitter" then
-      -- Only the kinds the mod knows, which is what the old lookup went looking for.
-      -- Ghosts are among the neighbours and are not belts: they have no belt speed and
-      -- nothing rides them. Loaders are among them too, and leaving them out is what
-      -- keeps a belt feeding a loader a dead end, which it is whenever the loader's chest
-      -- is full -- the mod has never watched loaders, and this is not the place to start.
-      for _,out in pairs(((entity.belt_neighbours or {}).outputs or {})) do
-        local kind = out.type
-        if kind == "transport-belt" or kind == "underground-belt"
-            or kind == "linked-belt" or kind == "splitter" then
-          fed = out
-          break
-        end
-      end
-    end
 
-    for _,check in pairs(to_check) do
-      -- debug("checking "..pos2s(check.pos))
-      local target = fed
-      if entity_type == "splitter" then
-        -- a splitter feeds two things and which is which depends on the side, so this one
-        -- is still asked of the map, and is the only one that needs the tile worked out
-        local ahead = AHEAD[entity_direction]
-        target = find_belt_at(entity.surface,
-          {check.pos[1]+ahead[1],check.pos[2]+ahead[2]}, false)
-      end
-      -- debug("target "..serpent.line(target))
-      if target ~= nil and target ~= entity_to_ignore then
-        -- debug("target found " .. target.type)
-        local check_lines = check.lines
-        local target_direction = target.direction
-        -- fast belts can overflow onto slow belts
-        if belt_speed_of(entity) > belt_speed_of(target) then
-          result(check_lines)
-        -- nothing accepts connections from the front
-        elseif math.abs(target_direction - entity_direction)==S then
-          result(check_lines)
-        -- outputs don't accept connections from behind
-        elseif ((target.type=="underground-belt" and target.belt_to_ground_type=="output")
-          or (target.type=="linked-belt" and target.linked_belt_type=="output"))
-          and target_direction==entity_direction then
-          result(check_lines)
-        -- splitters don't accept connections from the side or front
-        elseif target.type=="splitter" and target_direction~=entity_direction then
-          result(check_lines)
-        else
-          -- insertion from the side can be terminal
-          if target_direction~=entity_direction then
-            local turn = false
-            -- belts can be curves, anything else must side load and thus is terminal
-            -- TODO use new LuaEntity.belt_shape https://lua-api.factorio.com/latest/classes/LuaEntity.html#belt_shape
-            if target.type=='transport-belt' then
-              ---Is there a belt feeding into the start or other side of the target belt?
-              local belt_behind_target = false
-              rotated = rotate_pos({0,1},target_direction)
-              local tpxd,tpyd=rotated.pos[1], rotated.pos[2]
-              rotated = rotate_pos({0,-2},entity_direction)
-              local pxd, pyd =rotated.pos[1], rotated.pos[2]
-              local bpd = {
-                {pos={target.position.x+tpxd,target.position.y+tpyd},dir=target_direction},
-                {pos={entity_position_x+pxd,entity_position_y+pyd},dir=(entity_direction+S)%DIRECTIONS}
-              }
-              for _,bpos in pairs(bpd) do
-                -- debug("checking for belt-behind at "..pos2s(bpos.pos).." dir="..bpos.dir)
-                local candidate = find_belt_at(entity.surface, bpos.pos, true)
-                if candidate ~= nil and candidate ~= entity_to_ignore then
-                  -- inputs don't cause T junctions when pointed at transport belts
-                  if not (
-                    ((candidate.type == "underground-belt" or (candidate.type == "entity-ghost" and candidate.ghost_type == "underground-belt")) and candidate.belt_to_ground_type == "input") or
-                    ((candidate.type == "linked-belt"      or (candidate.type == "entity-ghost" and candidate.ghost_type == "linked-belt"     )) and candidate.linked_belt_type    == "input")
-                  ) then
-                    -- debug("candidate "..candidate.type.." ".."dir="..candidate.direction)
-                    if candidate.direction == bpos.dir then
-                      -- debug("yep")
-                      belt_behind_target = true
-                    end
-                    break
-                  end
-                end
-                if belt_behind_target then break end
-              end
-              -- a target with nothing feeding it from behind curves to meet this belt,
-              -- rather than being side loaded, and a belt that curves is not a dead end
-              turn = not belt_behind_target
-            end
-            if not turn then
-              result(check.lines)
-            end
-          end
-        end
-      else
-        result(check.lines)
-      end
+  if entity_type ~= "splitter" then
+    -- The way nearly every belt goes, so nothing is built along it unless the answer is
+    -- yes: no list of places to look, no list to gather the answer in, and the belt's own
+    -- position is not even read unless something side loads into it.
+    local fed = what_it_feeds(entity)
+    if fed == nil or fed == entity_to_ignore
+        or target_refuses(entity, entity_direction, fed, entity_to_ignore) then
+      return {1, 2}
     end
-    -- splitters can't be just half-terminal
-    if entity_type=="splitter" and #result_lines>0 then return {5,6,7,8} end
-    return result_lines
+    return NO_LINES
   end
-  return {}
+
+  -- A splitter feeds two things and which is which depends on the side, so its two halves
+  -- are looked up by position. Its centre is half a tile off from the centre of either.
+  local entity_position = entity.position
+  local rotated = rotate_pos({-0.5,0},entity_direction)
+  local dx,dy = rotated.pos[1], rotated.pos[2]
+  local ahead = AHEAD[entity_direction]
+  local halves = {
+    {pos={entity_position.x+dx,entity_position.y+dy},lines={5,6}},
+    {pos={entity_position.x-dx,entity_position.y-dy},lines={7,8}},
+  }
+  ---@type integer[]
+  local result_lines = {}
+  for _,half in pairs(halves) do
+    local target = find_belt_at(entity.surface,
+      {half.pos[1]+ahead[1],half.pos[2]+ahead[2]}, false)
+    if target == nil or target == entity_to_ignore
+        or target_refuses(entity, entity_direction, target, entity_to_ignore) then
+      for _,line in pairs(half.lines) do result_lines[#result_lines+1] = line end
+    end
+  end
+  -- splitters can't be just half-terminal
+  if #result_lines>0 then return {5,6,7,8} end
+  return NO_LINES
 end
 
 ---Forget a terminal belt.
@@ -362,21 +337,19 @@ end
 ---@param surface_index uint
 ---@param x number
 ---@param y number
-local function cleartermbelt(surface_index,x,y)
-  -- debug("clearing "..x..","..y)
-  local belts = storage.terminal_belts[surface_index]
-  if belts and belts[y] and belts[y][x] then
-    if belts[y][x].indicator then
-      -- debug("and your little dog, too")
-      belts[y][x].indicator.destroy()
-    end
-    belts[y][x] = nil
-    if next(belts[y]) == nil then
-      belts[y] = nil
-      if next(belts) == nil then
-        storage.terminal_belts[surface_index] = nil
-      end
-    end
+---Forget a terminal belt.
+---
+---Kept by unit number rather than by where it stands. Positions are a poor key: every
+---planet and every space platform has its own tile at any given coordinates, so belts on
+---different surfaces collided and quietly erased one another, and reading a position off
+---an entity builds a table, which on a rescan of a large map is hundreds of thousands of
+---tables built to say nothing. A unit number is a number, and it is already unique.
+---@param unit_number uint
+local function cleartermbelt(unit_number)
+  local record = storage.terminal_belts[unit_number]
+  if record then
+    if record.indicator and record.indicator.valid then record.indicator.destroy() end
+    storage.terminal_belts[unit_number] = nil
   end
 end
 
@@ -388,12 +361,9 @@ local line_caps = {curve_right={5,2},curve_left={2,5},straight={4,4},underground
 local function onTick(event)
   if event.tick%polling_cycles == polling_remainder then
 
-    for surface_index,belts in pairs(storage.terminal_belts) do
-    for y,row in pairs(belts) do
-      for x,terminal_belt in pairs(row) do
-        -- -- debug(x..','..y)
+    for unit_number,terminal_belt in pairs(storage.terminal_belts) do
         if not terminal_belt.entity or not terminal_belt.entity.valid then
-          cleartermbelt(surface_index,x,y)
+          cleartermbelt(unit_number)
         else
           local entity = terminal_belt.entity
           local pos = entity.position
@@ -565,8 +535,6 @@ local function onTick(event)
           end
         end
       end
-    end
-    end -- for each surface
   end
 end
 
@@ -604,30 +572,24 @@ local function check_and_update_entity(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
   if entity then
-    local pos = entity.position
-    t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
+    local t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
+    local unit_number = entity.unit_number--[[@as uint]]
     if #t>0 then
-      local surface_index = entity.surface.index
-      if not storage.terminal_belts[surface_index] then storage.terminal_belts[surface_index] = {} end
-      local belts = storage.terminal_belts[surface_index]
-      if not belts[pos.y] then belts[pos.y] = {} end
-      if not belts[pos.y][pos.x] then
-        belts[pos.y][pos.x] = {
+      local record = storage.terminal_belts[unit_number]
+      if record then
+        record.entity = entity
+        record.lines = t
+        if not record.indicator then record.indicator = create_indicator(entity) end
+      else
+        storage.terminal_belts[unit_number] = {
           entity = entity,
           lines = t,
           indicator = create_indicator(entity),
         }
-      else
-        belts[pos.y][pos.x].entity = entity
-        belts[pos.y][pos.x].lines = t
-        if not belts[pos.y][pos.x].indicator then
-          belts[pos.y][pos.x].indicator = create_indicator(entity)
-        end
       end
-      -- debug(pos2s(pos)..' terminal '..entity.type..' '..lines2s(belts[pos.y][pos.x].lines))
     else
-      cleartermbelt(entity.surface.index,pos.x,pos.y)
-      -- debug(pos2s(pos)..' non-terminal '..entity.type)
+      -- the common answer by a long way, and it costs one lookup on a number
+      if storage.terminal_belts[unit_number] then cleartermbelt(unit_number) end
     end
   end
 end
@@ -729,7 +691,7 @@ local function check_and_update_neighborhood(args)
       check_and_update_posd({pos={entity.position.x+posd.pos[1],entity.position.y+posd.pos[2]},d=posd.d},entity.surface,removal and entity or nil)
     end
   end
-  if removal then cleartermbelt(entity.surface.index,entity.position.x,entity.position.y) end
+  if removal then cleartermbelt(entity.unit_number--[[@as uint]]) end
 end
 
 ---@param args params_entity_removal
@@ -782,12 +744,8 @@ end
 local function refreshData()
   -- forget all previously found terminal belts
   if storage.terminal_belts then
-    for surface_index,belts in pairs(storage.terminal_belts) do
-      for y,row in pairs(belts) do
-        for x,_ in pairs(row) do
-          cleartermbelt(surface_index,x,y)
-        end
-      end
+    for unit_number,_ in pairs(storage.terminal_belts) do
+      cleartermbelt(unit_number)
     end
   end
   -- destroy any indicator left over from before, all three kinds in one walk
@@ -807,24 +765,16 @@ local function updateIndicators()
   if storage.terminal_belts then
     if settings.global['belt_overflow_draw_indicators'].value then
       -- add indicators to existing storage.terminal_belts without them
-      for _,belts in pairs(storage.terminal_belts) do
-        for _,row in pairs(belts) do
-          for _,belt in pairs(row) do
-            if (belt.indicator and not belt.indicator.valid) or not belt.indicator then
-              belt.indicator = create_indicator(belt.entity)
-            end
-          end
+      for _,belt in pairs(storage.terminal_belts) do
+        if (belt.indicator and not belt.indicator.valid) or not belt.indicator then
+          belt.indicator = create_indicator(belt.entity)
         end
       end
     else
       -- remove existing indicators
-      for _,belts in pairs(storage.terminal_belts) do
-        for _,row in pairs(belts) do
-          for _,belt in pairs(row) do
-            if belt.indicator and belt.indicator.valid then belt.indicator.destroy() end
-            belt.indicator = nil
-          end
-        end
+      for _,belt in pairs(storage.terminal_belts) do
+        if belt.indicator and belt.indicator.valid then belt.indicator.destroy() end
+        belt.indicator = nil
       end
     end
   end

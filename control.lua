@@ -10,6 +10,8 @@
 ---@field interval? integer how many ticks between looks at this belt
 ---@field speed? number how far this belt carries an item in a tick
 ---@field quiet? integer how many readings in a row found nothing to do here
+---@field trusted? { [integer]: integer } how many times running a lane has been taken at
+---its word about still being full
 ---@field metered? boolean whether anything downstream could set this belt's pace
 ---@field entity BeltLikeEntity The entity that might be terminal
 ---@field lines integer[] The indices of the transport lines of this belt that might be terminal
@@ -464,6 +466,12 @@ local function poll_interval_of(entity)
   return interval
 end
 
+--- How many times running a lane may be taken at its word when it says it is still full,
+--- before somebody looks properly again. A full line is not always a stuck one -- a belt
+--- feeding something that exactly keeps up is full and moving -- so the cheap answer is
+--- trusted for a while and then checked.
+local TAKE_ON_TRUST = 3
+
 --- How long to leave a belt that keeps having nothing to say, at most. A belt found busy
 --- is looked at on its own beat; one found quiet is looked at half as often each time,
 --- until it is only glanced at once a second. Nothing is missed by it -- a belt that jams
@@ -537,6 +545,8 @@ local function onTick(event)
               source_line = math.min(line, LANES[source.type] or 2)
             end
             local tl = source.get_transport_line(source_line)
+            --- set when the cheap answer was taken instead of looking properly
+            local held_up_on_trust = false
             local item_name --[[@type string]]
             ---@type ItemStackDefinition
             local itemstack
@@ -560,25 +570,57 @@ local function onTick(event)
             -- outside of a corner, two round the inside, four times either once belt
             -- stacking is researched. None of that needs knowing to see that something is
             -- not getting on.
+            -- A lane that was held up a moment ago and is still full is still held up.
+            -- Asking whether it will take another item at its back costs a thirtieth of
+            -- asking where its front item is -- less even than counting what is on it --
+            -- and a belt that is being spilled from is asked this over and over. Taken on
+            -- trust a few times running and then looked at properly, because a full line
+            -- is not always a stuck one: a belt feeding something that exactly keeps up is
+            -- full and moving.
+            -- Only where nothing downstream could be setting the pace. A lane being
+            -- metered is full all the time and still moving, so full would say "held up"
+            -- on every reading and the mod would take an item each time instead of only
+            -- the surplus. Where there is nothing ahead at all, full does mean stuck.
+            --
+            -- And it has to have something on it. Whether a line will take another item at
+            -- its back is asked of the whole merged run, not of this belt, so it can say
+            -- "full" while the tile in front of us is empty -- which is how the first
+            -- version of this went looking for a front item that was not there.
+            terminal_belt.trusted = terminal_belt.trusted or {}
+            local trusted = terminal_belt.trusted[line] or 0
+            local carrying = tl.get_item_count()
+            if comparing and not terminal_belt.metered and carrying > 0
+                and trusted > 0 and trusted <= TAKE_ON_TRUST
+                and not tl.can_insert_at_back() then
+              terminal_belt.trusted[line] = trusted + 1
+              busy = true
+              held_up_on_trust = true
+            end
+
             -- Asked how much is on the lane before asking where it is. Nearly half of all
             -- watched lanes are empty at any moment, and counting costs a third of a
             -- microsecond where the detailed contents cost several and, worse, allocate a
             -- table for every lane which the garbage collector then has to take away.
-            local front = tl.get_item_count() > 0 and tl.get_detailed_contents()[1] or nil
+            local front = (not held_up_on_trust) and carrying > 0
+              and tl.get_detailed_contents()[1] or nil
             local was = terminal_belt.heads[line]
             terminal_belt.heads[line] = front and front.position or nil
             local advance = (front and was) and (was - front.position) or nil
             local speed = terminal_belt.speed
             if source ~= entity then speed = belt_speed_of(source) end
-            if comparing and advance and advance >= 0
-                and advance < speed - NOT_MOVED then
+            if held_up_on_trust or (comparing and advance and advance >= 0
+                and advance < speed - NOT_MOVED) then
               busy = true
+              terminal_belt.trusted[line] = held_up_on_trust
+                and terminal_belt.trusted[line] or 1
               -- The whole of the front stack comes off, not one item out of it. A belt
               -- with stacking researched carries several items in one stack, and it is the
               -- stack that is riding the belt; dropping it whole also leaves fewer things
               -- lying about for the game to keep track of. Quality travels with it, or an
               -- overflowing belt of good plates would quietly turn them into ordinary ones.
-              local first = front.stack
+              -- taken on trust there is no detailed reading to get it from, and indexing
+              -- the line for its front stack is cheaper than asking for all of them
+              local first = front and front.stack or tl[1]
               item_name = first.name
               itemstack = { name = item_name, count = first.count,
                 quality = first.quality and first.quality.name or nil }

@@ -30,6 +30,40 @@ describe("a belt feeding a loader", function()
     end)
   end)
 
+  it("does not make items out of nothing, fed without pause", function()
+    -- Counted in and counted out. A loader is not one of the things the mod looks for
+    -- ahead of a belt, so a belt feeding one is watched as a dead end and taken from --
+    -- and what comes off lands on the loader, which makes no entity on the ground, which
+    -- the mod could not tell from nothing having happened. It put a copy back on the belt
+    -- as well, and every belt feeding a loader in the factory quietly minted items.
+    --
+    -- Nothing about where things end up catches that: the ground stays clean and the chest
+    -- fills either way. Only the total does. A belt fed without pause into a loader that
+    -- keeps up is the case that did it, because the belt stays packed and every reading
+    -- found something to take.
+    local belts = {}
+    for n = 0, 3 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    world.loader("loader", 4, 0, E, "input")
+    local chest = world.chest(6, 0)
+    world.refresh()
+
+    local put = 0
+    for n = 1, 900, 2 do
+      after_ticks(n, function() put = put + world.fill(belts) end)
+    end
+    after_ticks(960, function()
+      local inside = chest.get_inventory(defines.inventory.chest)
+        .get_item_count("iron-plate")
+      local on_belts = world.on_belts(belts)
+      local here = inside + on_belts + world.loose()
+      assert.is_true(put > 100, ("only %d items went on, so this proves nothing"):format(put))
+      assert.is_true(here <= put,
+        ("%d items went onto the belts and %d are here afterwards -- %d of them were made "
+          .. "out of nothing (%d in the chest, %d on the belts, %d on the ground)")
+          :format(put, here, here - put, inside, on_belts, world.loose()))
+    end)
+  end)
+
   it("overflows once that chest is full", function()
     local belts = {}
     for n = 0, 3 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end

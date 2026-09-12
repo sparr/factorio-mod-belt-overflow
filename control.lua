@@ -459,6 +459,27 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
         source_line = math.min(line, LANES[source.type] or 2)
       end
       local tl = source.get_transport_line(source_line)
+
+      -- Coming home when the line behind has run dry.
+      --
+      -- Taking from further back is for a belt buried in its own overflow, and it comes
+      -- home again when a spill lands nearer than the last one, which says the ground
+      -- beside the belt has opened up. That is the only way home, and it cannot be
+      -- reached from here: a hand held over an empty belt takes nothing, nothing is
+      -- spilled, no landing is measured, and so nothing ever says to come back. The belt
+      -- sits full for good while the mod looks at the wrong belt and finds it quiet.
+      --
+      -- Found on a megabase, where four dead ends were still being read every few ticks,
+      -- with both lanes on the watch list and four stacks apiece standing on them, and
+      -- the count that decides whether a belt is carrying anything was being taken from
+      -- a belt further up the line that had long since emptied.
+      if source ~= entity and tl.get_item_count() == 0 then
+        terminal_belt.sources[line] = nil
+        if terminal_belt.reaches then terminal_belt.reaches[line] = nil end
+        source, source_line = entity, line
+        tl = source.get_transport_line(source_line)
+      end
+
       local item_name --[[@type string]]
       ---@type ItemStackDefinition
       local itemstack

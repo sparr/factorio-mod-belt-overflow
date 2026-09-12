@@ -45,6 +45,61 @@ describe("what an overflowing belt leaves on the ground", function()
 end)
 
 describe("a belt that has buried itself in its own overflow", function()
+  it("brings the hand home again when the line behind runs dry", function()
+    -- The hand moves back up the line for a belt buried in its own overflow, and it used
+    -- to come home by one route only: a spill landing nearer than the last one, which says
+    -- the ground has opened up. That route cannot be reached from a dry belt. A hand held
+    -- over an empty belt takes nothing, so nothing is spilled, so no landing is measured,
+    -- so nothing ever says to come back -- and the dead end sits full for good while the
+    -- mod reads the wrong belt and finds it quiet.
+    --
+    -- Found on a megabase, where four dead ends were being read every few ticks with four
+    -- stacks standing on them, both lanes on the watch list, and the count that decides
+    -- whether a belt is carrying anything taken from a belt further up that had emptied.
+    --
+    -- Ringed with chests to drive the hand back at once, and then the ring is taken away
+    -- and the line behind emptied, which is a factory whose bots have tidied up and whose
+    -- production has stopped. The old route home cannot fire here: it wants a spill to
+    -- land, and nothing is being spilled.
+    local line = {}
+    for n = 0, 3 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
+    local ring = {}
+    for dx = -2, 5 do
+      for dy = -2, 2 do
+        if dy ~= 0 or dx > 3 then
+          ring[#ring + 1] = world.place("steel-chest", dx, dy, defines.direction.north)
+        end
+      end
+    end
+    world.refresh()
+    local dead_end = line[#line]
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() world.fill(line) end)
+    end
+
+    local held
+    after_ticks(world.FEED + world.SETTLE, function()
+      local record = storage.terminal_belts[dead_end.unit_number]
+      assert.is_not_nil(record, "the dead end was never watched")
+      assert.is_not_nil(record.sources and record.sources[1],
+        "the hand never moved back up the line, so the rest proves nothing")
+      -- the ground opens up and the factory behind stops
+      for _, chest in ipairs(ring) do if chest.valid then chest.destroy() end end
+      for n = 1, #line - 1 do
+        for lane = 1, 2 do line[n].get_transport_line(lane).clear() end
+      end
+      held = world.on_belts({ dead_end })
+      assert.is_true(held > 0, "the dead end was not holding anything to be emptied of")
+    end)
+
+    after_ticks(world.FEED + world.SETTLE + 240, function()
+      assert.is_true(world.on_belts({ dead_end }) < held,
+        ("the dead end still holds all %d of what it held, with open ground beside it and "
+          .. "nothing left on the line behind"):format(held))
+      assert.is_true(world.loose() > 0, "and nothing was put down on the open ground")
+    end)
+  end)
+
   it("takes from further back rather than handing itself its own item", function()
     -- Ground is not endless. A dead end fills the tiles beside it, and the day comes when
     -- the nearest place its overflow will fit is the belt it just came off -- nearer than

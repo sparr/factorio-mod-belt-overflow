@@ -367,11 +367,34 @@ local function poll_interval_of(entity)
   return interval
 end
 
---- How long to leave a belt that keeps having nothing to say, at most. A belt found busy
---- is looked at on its own beat; one found quiet is looked at half as often each time,
---- until it is only glanced at once a second. Nothing is missed by it -- a belt that jams
---- while nobody is looking is still jammed when somebody does -- and what it saves is the
---- expensive part, which is asking where the front item is.
+--- How long to leave a belt that keeps having nothing to say, at most. A belt found busy is
+--- looked at on its own beat; one found quiet is looked at half as often each time, up to
+--- this.
+---
+--- This is the dial to turn when the mod is too slow or too slow to notice, and it is worth
+--- knowing which way it trades before turning it.
+---
+--- What it buys is the whole cost of an empty belt. Most of the belts on a map are empty
+--- most of the time, and at the cap each one costs one lane count a second instead of one
+--- every few ticks.
+---
+--- What it costs is how long a belt that has just filled up sits there first. "A belt that
+--- jams while nobody is looking is still jammed when somebody does" was the argument for
+--- it, and it is true of the jam and false of the waiting: a belt that was empty has been
+--- backed off to a full second, and the rolling look then adds its own cycle on top before
+--- it comes round, so the two waits add up. That is measured, not supposed. On a megabase,
+--- one round of the audit found:
+---
+---   cap 60, rolling look 60 ticks    26 full dead ends sitting untouched
+---   cap 60, rolling look 15 ticks     4
+---   no backoff, rolling look 15 ticks 1
+---
+--- So the cap is worth roughly three of those four remaining, and dropping it means reading
+--- every empty belt on the map on its own beat for ever. On a mod already costing some 67ms
+--- a tick on that save, that is not obviously the better trade, which is why it is still 60.
+--- A Space Age audit shows the same thing from the other end: belts reported with quiet at
+--- the cap, a stale reading, and nothing recorded from it, which is a belt that filled up
+--- while it was being left alone.
 local QUIET_CAP = 60
 
 --- How far a front item may drift between one look and the next and still count as standing

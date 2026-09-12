@@ -153,10 +153,35 @@ having also been put on the other belt. **This is the one remaining way the mod 
 item that did not exist.** It needs no ground within reach and another belt just outside the
 aimed tile.
 
-**Would close it:** spilling with belts refused, so the answer is unambiguous, and handing
-the item to a neighbouring belt deliberately. That was tried and reverted: it means choosing
-where on the neighbour's line the item goes, and the only available answer puts it at the
-back of a merged run, which can be a long way upstream.
+**What is actually missing:** only the report. `spill_item_stack` puts the item on the belt
+perfectly well -- measured on a stopped belt, it lays items down one per call at spaced
+positions, three to a lane, and on the call after the lane fills it returns a ground entity
+instead, so it honours spacing and capacity and falls back to the ground by itself. What it
+will not say is which of the two it did. A request for a second return value naming the
+items it put on belts is filed at https://forums.factorio.com/viewtopic.php?t=136097; if it
+lands, this entry closes with `local made, on_belts = surface.spill_item_stack{...}` and
+nothing else, and `on_belts == nil` distinguishes an engine that has it from one that does
+not, so no version check is wanted either.
+
+**Stopgaps, none yet taken:**
+
+- *Count the belts within reach before and after the spill.* Exact, demonstrated on a belt
+  three tiles off with the ground between it buried, and no change to what a player sees.
+  Costs a `find_entities_filtered` and a `get_item_count` per lane on every spill, which is
+  only affordable if the radius is kept small -- and it can be, since the last landing
+  distance is already tracked for the marker-move-back and bounds where the next one can go.
+  The spill's own `max_radius` has to be tied to the radius searched, or the bound is a
+  guess rather than a fact.
+- *Let the item be destroyed when nothing takes it.* Two deletions and the duplication
+  becomes impossible, since the stack leaves the lane once and is never put back. It turns a
+  belt whose surroundings have filled from something that jams visibly into something that
+  quietly consumes everything reaching it, and it does not help the space platform branch,
+  where doing nothing and throwing the item overboard are different actions.
+
+**Already ruled out:** handing the item to a neighbouring belt deliberately. Placing it with
+`create_entity` ignores belt spacing entirely -- a lane of a tile that holds four accepted
+twelve at one position -- and `insert_at_back` means the back of the whole merged run, which
+can be a long way upstream.
 
 ### An item id reused
 

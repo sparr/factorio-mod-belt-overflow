@@ -291,19 +291,22 @@ heard by us alone.
    worth hearing about because a belt handing over to one is a dead end; a loader is not worth
    judging, because `LANES` has no entry for one and it would be watched forever as a
    two-lane dead end.
-6. **The build events are gone.** `on_built_entity`, `script_raised_built`,
-   `script_raised_revive` and `on_entity_cloned` were each measured firing the trigger as
-   well, so each was telling the mod a second time what it already knew, and each cost a
-   second neighborhood check per belt built. One road now, not two: every belt is judged on
-   the tick after it appears, by which time whoever built it has finished configuring it.
+6. **Every build event is gone.** `on_built_entity`, `script_raised_built`,
+   `script_raised_revive`, `on_entity_cloned`, `on_robot_built_entity` and
+   `on_space_platform_built_entity` were each telling the mod a second time what the trigger
+   had already said, and each cost a second neighborhood check per belt built. One road now,
+   not two: every belt is judged on the tick after it appears, by which time whoever built it
+   has finished configuring it.
 
-   `on_robot_built_entity` and `on_space_platform_built_entity` stay, and it is worth being
-   plain that they are kept for want of evidence rather than because they are known to be
-   needed. Neither path could be driven in the harness -- no construction robot will leave a
-   roboport in it, and a platform builds with robots too -- so the trigger firing for them is
-   inferred from a ghost revived by script, which is the same operation from another caller,
-   rather than measured. A switched-off test in `test/ft/created.lua` records what was tried
-   and would settle it.
+   Not one of the six went on an assumption. The first four were measured in `test/probe`.
+   The last two took a working fixture in the suite, and getting there cost two wrong
+   beliefs worth recording, because both made a healthy-looking world in which no robot ever
+   moved. A roboport's material slots are for repair packs: a robot fetches what it builds
+   with from the storage and provider chests of the network, so a roboport stuffed with belts
+   and no chest anywhere dispatches nobody. And a roboport sends nobody out until its buffer
+   is over `recharge_minimum`, which is 40MJ and fills at the 5MW its input flow limit
+   allows, while a roboport whose energy is set by hand and which is on no electric network
+   at all reports low power for ever.
 
    Removal events are all still listened to. A `created_effect` says nothing about a belt
    going away, and `register_on_object_destroyed` is not in yet.
@@ -317,6 +320,14 @@ implementation detail: a belt a player builds by hand is now judged on the follo
 instead of within the build itself. For a mod about what comes off the end of a full belt
 that is nothing -- items take far longer than a tick to arrive -- but it is the commonest path
 there is, so it has tests of its own rather than riding on the silent ones.
+
+**Every test of this is counted in ticks, and none of them may simply wait.** The arena is
+small enough that the background reading of the map finds a new belt within about five ticks
+by itself, so a test generous enough to give the mod six hundred ticks passes with the whole
+feature ripped out. The robot and platform tests were both written that way first and both
+passed while the trigger was disabled, which is how the trap was found. What they measure now
+is the gap between the tick the belt first exists and the tick it is first watched: one with
+the trigger, five without it.
 
 `test/ft/created.lua` covers it, counted in ticks. Every test in it was checked by disabling
 the handler and confirming that it fails -- which matters more than it sounds, because the
@@ -473,7 +484,6 @@ Two things also worth writing down about what is *not* a failure mode:
 - **What a very large build costs.** The trigger is one Lua call per belt created, the same
   order as the `on_built_entity` handler the mod already runs, and the drain is bounded -- but
   a thousand-belt blueprint revived by bots in a few ticks has not been timed.
-- **A belt built by a space platform.** The probe runs vanilla, so this path was never
-  exercised directly. It matters little: the mod keeps its `on_space_platform_built_entity`
-  handler, so a platform-built belt is heard whether the trigger fires there or not, and the
-  Space Age suite passes.
+- ~~A belt built by a space platform.~~ Measured now, in `test/ft/platforms.lua`, with a
+  ghost on a platform and the belts and robots to build it in the hub. The trigger hears it,
+  so `on_space_platform_built_entity` went with the rest.

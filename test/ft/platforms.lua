@@ -63,6 +63,52 @@ before_each(function()
   remote.call("belt-overflow", "refreshData")
 end)
 
+describe("a belt the platform builds for itself", function()
+  -- on_space_platform_built_entity is the event a platform raises for what it builds, and it
+  -- is raised by nobody else. The question is whether the created_effect on the prototype
+  -- hears the same thing, which is what decides whether that handler is still earning its
+  -- place.
+  --
+  -- Counted in ticks, and it has to be: the arena is small enough that the background
+  -- reading of the map finds a new belt within a few ticks by itself, so a test that simply
+  -- waits passes with the whole feature ripped out. What is measured is the gap between the
+  -- tick the belt first exists and the tick it is first watched.
+  it("is heard the tick after it appears, not whenever the map is read again", function()
+    local hub = platform.hub
+    assert.is_not_nil(hub, "the platform has no hub")
+    local inventory = hub.get_inventory(defines.inventory.hub_main)
+    assert.is_not_nil(inventory, "the hub has no inventory to build from")
+    inventory.insert{ name = "transport-belt", count = 10 }
+    inventory.insert{ name = "construction-robot", count = 5 }
+
+    local where = { 4.5, 4.5 }
+    surface.create_entity{ name = "entity-ghost", inner_name = "transport-belt",
+      position = where, direction = E, force = "player" }
+
+    local built_on, watched_on
+    for n = 5, 600 do
+      after_ticks(n, function()
+        local made = surface.find_entity("transport-belt", where)
+        if made == nil then return end
+        built_on = built_on or n
+        if watched_on == nil and storage.terminal_belts[made.unit_number] ~= nil then
+          watched_on = n
+        end
+      end)
+    end
+
+    after_ticks(601, function()
+      assert.is_not_nil(built_on,
+        "the platform never built the ghost, so this proves nothing about hearing it")
+      assert.is_not_nil(watched_on, "the belt the platform built was never watched at all")
+      assert.is_true(watched_on - built_on <= 2,
+        ("the belt appeared on tick %d and was not watched until %d, %d ticks later: that "
+          .. "is the background reading finding it rather than anything hearing it built")
+          :format(built_on, watched_on, watched_on - built_on))
+    end)
+  end)
+end)
+
 ---Put a belt on the platform, told to the mod the way a built one would be.
 ---@param x number
 ---@param y number

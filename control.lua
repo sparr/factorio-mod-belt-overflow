@@ -1399,24 +1399,29 @@ script.on_configuration_changed(onConfigurationChanged)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, onRuntimeModSettingChanged)
 
--- Almost nothing is listened to here for a belt appearing. The created_effect on the belt and
--- loader prototypes raises belt-overflow-built for that, whoever built the belt and whether
--- or not they raised anything, so on_built_entity, script_raised_built,
--- script_raised_revive and on_entity_cloned all said a second time what the trigger had
--- already said. Each of those four was measured firing the trigger as well: a player
--- building out of the cursor, a script with raise_built, a ghost revived either way, and
--- cloning by all three of the ways there are: one entity, an area, and a brush. The
--- brush was added to the probe on noticing that it raises on_entity_cloned too and had
--- not been tried. See test/probe.
+-- Nothing is listened to here for a belt appearing, because there is nothing left worth
+-- listening to. The created_effect on the belt and loader prototypes raises
+-- belt-overflow-built whoever built the belt and whether or not they raised anything, so
+-- every build event the mod used to register was telling it a second time what it already
+-- knew, and each cost a second neighbourhood check per belt built.
 --
--- Two are still listened to, and it is worth being plain that they are kept for want of
--- evidence rather than because they are known to be needed. Neither path could be driven
--- here: no construction robot will leave a roboport in the test harness, and a platform
--- builds with robots too. A switched-off test in test/ft/created.lua says what was tried.
-script.on_event(defines.events.on_robot_built_entity, onPlaceEntity)
--- A space platform builds its own belts, and says so in its own event rather than in the
--- one construction robots use. Everything a player stamps onto a platform arrives this way.
-script.on_event(defines.events.on_space_platform_built_entity, onPlaceEntity)
+-- Six of them went, and not one on an assumption. Each was measured being covered by the
+-- trigger instead:
+--
+--   on_built_entity                 a player building out of the cursor
+--   script_raised_built             a script with raise_built
+--   script_raised_revive            a ghost revived, with or without raise_revive
+--   on_entity_cloned                clone_entities, clone_area and clone_brush alike
+--   on_robot_built_entity           a construction robot finishing a ghost
+--   on_space_platform_built_entity  a platform building a ghost from its hub
+--
+-- The last two are tested in test/ft/created.lua and test/ft/platforms.lua, and both are
+-- counted in ticks rather than waited out. That matters more than it sounds: this arena is
+-- small enough that the background reading of the map finds a new belt within about five
+-- ticks by itself, so a test that gives the mod six hundred ticks to notice passes with all
+-- of this ripped out. What those two measure is the gap between the tick the belt first
+-- exists and the tick it is first watched, which the trigger closes to one and the reading
+-- does not.
 
 -- Taking a belt away is another matter: a created_effect says nothing about it, and
 -- register_on_object_destroyed is not in yet, so every way of removing one is still heard

@@ -254,23 +254,17 @@ describe("a loader that becomes a second feeder", function()
 end)
 
 describe("a belt a construction robot builds", function()
-  -- Switched off, and worth keeping switched off rather than deleting, because it is the one
-  -- creation path nothing here reaches.
+  -- The path that has nothing to do with a script: a ghost, a roboport, and a robot that
+  -- flies out and turns it into a belt.
   --
-  -- No construction robot will leave a roboport in this harness. Everything the game will
-  -- report says one should: the roboport is on a real electric network with a full buffer and
-  -- a status of working, five robots are available to its logistic network, transport belts
-  -- are in its material slots, the ghost reports is_registered_for_construction, and the
-  -- network's own cell says the ghost is inside its construction range of 55 tiles. Thirty
-  -- seconds of game time pass and no robot is ever created. Researching construction
-  -- robotics, moving the character out of the arena, and powering the port two different ways
-  -- all made no difference.
-  --
-  -- So on_robot_built_entity stays registered. Not because it is known to be needed -- the
-  -- probe measured a ghost revived by script firing the trigger, and a robot finishing a
-  -- ghost is that same revive -- but because measured and inferred are different words, and
-  -- this is the test that would tell them apart.
-  it.skip("is watched, and a robot is what built it", function()
+  -- Two things about the fixture are worth writing down, because both wasted a long time.
+  -- A roboport's material slots are for repair packs; a robot fetches what it builds with
+  -- from the storage and provider chests of the network, so a roboport stuffed with belts
+  -- and no chest anywhere dispatches nobody. And a roboport will not send anybody out until
+  -- its buffer is over recharge_minimum, which is 40MJ and fills at the 5MW its input flow
+  -- limit allows, so the buffer is filled outright here. The network still has to exist: a
+  -- roboport with a full buffer and no electric network at all reports low power for ever.
+  it("is watched, and a robot is what built it", function()
     world.stand_at(25, 25)
     local pole = world.place("medium-electric-pole", 0, 4, defines.direction.north)
     local supply = world.place("electric-energy-interface", 2.5, 3.5, defines.direction.north)
@@ -278,28 +272,49 @@ describe("a belt a construction robot builds", function()
     local port = world.place("roboport", -0.5, 6.5, defines.direction.north)
     port.get_inventory(defines.inventory.roboport_robot)
       .insert{ name = "construction-robot", count = 5 }
-    port.get_inventory(defines.inventory.roboport_material)
-      .insert{ name = "transport-belt", count = 10 }
-    assert.is_not_nil(pole, "no pole")
-    -- A roboport sends nobody out until its buffer is over recharge_minimum, which is 40MJ
-    -- and fills at the 5MW its input flow limit allows. Filled outright instead. The network
-    -- still has to exist: a roboport with a full buffer and no network at all reports low
-    -- power for ever.
     port.energy = 1e8
+    assert.is_not_nil(pole, "no pole")
+
+    -- Inside the roboport's logistics radius of 25, so the network can see what is in it.
+    local store = world.place("storage-chest", 3, 6, defines.direction.north)
+    store.get_inventory(defines.inventory.chest).insert{ name = "transport-belt", count = 10 }
 
     after_ticks(30, function()
       assert.is_not_nil(port.electric_network_id, "the roboport is on no electric network")
+      local network = port.logistic_network
+      assert.is_not_nil(network, "the roboport formed no logistic network")
+      assert.is_true(network.get_item_count("transport-belt") > 0,
+        "the network cannot see a single belt to build with, so no robot will move")
       local ghost = world.surface().create_entity{ name = "entity-ghost",
         inner_name = "transport-belt", position = world.at(0, 0), direction = E,
         force = "player" }
       assert.is_not_nil(ghost, "no ghost was laid down for the robot to build")
     end)
 
-    after_ticks(1800, function()
-      local belt = world.surface().find_entity("transport-belt", world.at(0, 0))
-      assert.is_not_nil(belt, "no robot ever built the ghost, so this proves nothing")
-      assert.is_true(watched(belt),
-        "the belt a robot built is not watched, so nothing heard it")
+    -- Counted in ticks rather than waited out. A robot takes a while to arrive and there is
+    -- no saying in advance which tick it lands on, so every tick of the window is looked at:
+    -- the one the belt first exists on, and the one it is first watched on. What matters is
+    -- the gap between them. Given six hundred ticks and no gap to measure, the background
+    -- reading of the map finds the belt by itself and the test passes with this whole
+    -- feature ripped out -- which is exactly what it did before it was written this way.
+    local built_on, watched_on
+    for n = 40, 600 do
+      after_ticks(n, function()
+        local belt = world.surface().find_entity("transport-belt", world.at(0, 0))
+        if belt == nil then return end
+        built_on = built_on or n
+        if watched_on == nil and watched(belt) then watched_on = n end
+      end)
+    end
+
+    after_ticks(601, function()
+      assert.is_not_nil(built_on, "no robot ever built the ghost, so this proves nothing")
+      assert.is_not_nil(watched_on,
+        "the belt a robot built was never watched at all")
+      assert.is_true(watched_on - built_on <= 2,
+        ("the belt was built on tick %d and not watched until %d, %d ticks later: that is "
+          .. "the background reading finding it, not anything hearing it built")
+          :format(built_on, watched_on, watched_on - built_on))
     end)
   end)
 end)

@@ -148,10 +148,26 @@ what it finds is another belt rather than bare ground.
 that from nothing having happened. It checks whether the item came back to the belt it left,
 and whether a belt stands where it was aimed, but a belt further out is neither.
 
-**Consequence:** the item is counted as not placed and put back on the belt it came from,
-having also been put on the other belt. **This is the one remaining way the mod can make an
-item that did not exist.** It needs no ground within reach and another belt just outside the
-aimed tile.
+**Consequence:** **the one remaining way the mod can make an item that did not exist**, by
+two routes. On a planet the item is put back on the belt it came from, having also been put
+on the other belt. On a space platform the branch below runs first and throws a second copy
+over the side instead.
+
+**How near it is:** spilling takes the nearest free slot, belt or ground, and does not reach
+past free ground for a belt. Measured with open ground all round, a belt one tile from the
+spot took nothing at all in ten tries while every item landed on the ground at the spot
+itself; a belt standing on the spot took six of ten. So this needs no free ground nearer
+than the nearest belt with room, and that belt further from the spot than the tile the mod
+checks. That is a local condition, not a buried map, and a jammed dead end arrives at it on
+its own: its pile grows outward from the same spot, and when the frontier passes a
+neighbouring belt that belt becomes the nearest free slot and stays one. Moving the taking
+further up the line does not help, since the putting down stays where it was. What keeps it
+rare in ordinary play is the other half -- a dead end with open ground in front lands every
+spill at the spot itself and never touches a belt.
+
+**Where it bites hardest:** a space platform, whose floor is small, finite and mostly belt,
+so "nothing on this floor will take it" is reached routinely and every such reading is a
+chance for a belt to have taken it.
 
 **What is actually missing:** only the report. `spill_item_stack` puts the item on the belt
 perfectly well -- measured on a stopped belt, it lays items down one per call at spaced

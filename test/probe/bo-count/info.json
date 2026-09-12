@@ -1,0 +1,8 @@
+{
+  "name": "bo-count",
+  "version": "0.0.1",
+  "title": "Belt Overflow: how much map there is",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

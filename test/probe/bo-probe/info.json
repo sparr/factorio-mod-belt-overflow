@@ -1,0 +1,8 @@
+{
+  "name": "bo-probe",
+  "version": "0.0.1",
+  "title": "Belt Overflow: what the engine will tell us",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

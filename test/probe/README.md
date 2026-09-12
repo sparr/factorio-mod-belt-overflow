@@ -1,0 +1,47 @@
+# Asking the engine what it will tell us
+
+This is not part of the test suite and does not run with it. It asserts nothing and passes
+or fails nothing. It builds belts every way there is to build one and writes down what the
+game had to say about each, so that a claim about what a mod can hear is a transcript rather
+than a recollection.
+
+The mod under test is not involved. The probe carries its own prototypes and its own control
+script, and `belt-overflow` is deliberately switched off, so what comes out is the engine's
+behavior and not this mod's.
+
+```
+test/probe/run.sh                       # the small save the test runner ships with
+test/probe/run.sh ~/saves/mine.zip      # any save you like
+```
+
+The transcript goes to stdout and to `~/.cache/bo-probe/script-output/bo-probe.txt`. The one
+from Factorio 2.1.17 is kept here as `transcript-2.1.17.txt`, and what it means is written up
+in `doc/hearing-without-being-told.md`.
+
+**Run this again when a new version of the game comes out.** Everything that document claims
+is measured rather than documented, and a change to any of it -- a trigger that stops firing
+for one of the ways of building a belt, a `belt_neighbours` that becomes usable earlier than
+it is now -- would change what the mod should do and would be silent otherwise.
+
+## What it asks
+
+`bo-probe` puts a `created_effect` on every belt-like prototype and then builds belts
+fourteen ways: silently, with events raised, out of a ghost, out of a blueprint, fast
+replaced, cloned one at a time and in bulk, from a player's cursor, and on a surface made
+the same tick. For each one the transcript says whether the trigger fired, what the event
+named, and what could be read off the entity at that moment. It then registers belts and
+takes them away again -- destroyed silently, fast replaced, mined, and by deleting the
+surface underneath them -- and says what `on_object_destroyed` reported and when. Last it
+does the three things nothing hears at all: turning a belt by script, joining a linked pair,
+and setting a circuit condition.
+
+## Counting a real save
+
+```
+test/probe/census.sh ~/saves/megabase.zip
+```
+
+`bo-count` counts the chunks and the belts on a save, which is what says how long the
+background reading takes to come round on it and how many belts would have to be registered
+for a destruction notice if it were to stop. It loads the save with `--benchmark`, which
+cannot write to it, so it is safe to point at a save somebody cares about.

@@ -86,6 +86,28 @@ this way leaves the belt behind it believing it still has somewhere to go.
 reaches that chunk, whichever comes first. Six tests in `lifecycle.lua` cover both
 directions and wait for the reading rather than for an event.
 
+### A loader built or taken away
+
+**Trigger:** anybody at all putting a loader down in front of a belt, or taking one away.
+Not just a script: a player building one is not heard either.
+
+**Effect:** a belt handing over to a loader is a dead end, because a loader takes items only
+as fast as whatever it feeds will have them. The belt behind a new loader should be watched
+from the moment the loader is built, and is not.
+
+**Why it is not heard:** `onModifyEntity` acts only on the four belt types, so an event
+naming a loader is dropped on the floor. Every other thing that changes a belt's answer is
+itself a belt, which is what made that filter look complete. Measured on 2.1.17 in
+`test/probe`: a loader does appear in the feeding belt's `belt_neighbours.outputs`, as
+`output_refuses` assumes, so the belt's answer really does change.
+
+**Duration:** until something that *is* a belt changes nearby, or the background reading of
+the map reaches that chunk.
+
+**Would close it:** widening the filter to the loader types. Taking a loader away is the
+rarer half and mostly harmless, since a belt pointing at where a loader was is pointing at
+nothing and is a dead end either way.
+
 ### A belt becoming controlled by a circuit
 
 There is no signal for this at all. Nothing in the game reports a wire being connected or a

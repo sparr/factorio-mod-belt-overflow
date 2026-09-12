@@ -101,11 +101,14 @@ stops that belt, they back up in silence and nothing is shed.
 map reaches that chunk. A test in `circuits.lua` connects a wire with nothing raised at all
 and waits for it.
 
-**How sure are we of the part that works:** the copy-paste path has a test. The window path
-cannot be tested, because `on_gui_closed` is one of the events a script is not allowed to
-raise, so it is believed rather than demonstrated. The blueprint path is untested too, since
-it wants a player holding a blueprint. What catches all of them in the end is the background
-reading of the map, which is tested.
+**How sure are we of the part that works:** the copy-paste path has a test, and so does the
+blueprint path -- stamping a blueprint over a belt that is already standing there pastes the
+settings and raises an event of its own, which `build_from_cursor` does perfectly well with
+no display attached. The window path is the one that is believed rather than demonstrated:
+`on_gui_closed` cannot be raised by a script, and setting `player.opened` from a script on a
+headless game does not open anything, so the event never comes. Showing it wants a real
+client, driven through the Xvfb and xdotool harness. What catches it in the end either way is
+the background reading of the map, which is tested.
 
 **A circuit condition stops one belt, not a run.** A test in `circuits.lua` wires one belt in
 the middle of seven and finds the other six still working and items still moving past it, so

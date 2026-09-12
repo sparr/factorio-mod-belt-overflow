@@ -132,6 +132,43 @@ describe("a belt a circuit has switched off", function()
 end)
 
 describe("a belt wired up after the mod has already looked at the line", function()
+  it("is noticed when a blueprint carrying the condition is stamped over it", function()
+    -- Stamping a blueprint over a belt that is already standing there does not build
+    -- anything: it pastes the settings, and the game says so in an event of its own. That
+    -- is one of the three moments a condition can arrive by that the mod can hear.
+    local belts = {}
+    for n = 0, 6 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    local feeding = belts[4]
+
+    -- a belt away from the line, wearing the condition, to take a blueprint of
+    local pattern = world.place("transport-belt", 0, 8, E)
+    local behaviour = pattern.get_or_create_control_behavior()
+    --[[@cast behaviour LuaTransportBeltControlBehavior]]
+    behaviour.circuit_enable_disable = true
+    behaviour.circuit_condition = { comparator = "=",
+      first_signal = { type = "virtual", name = "signal-A" }, constant = 1 }
+
+    world.stand_at(1, 3)
+    local player = world.player()
+    player.cursor_stack.set_stack{ name = "blueprint" }
+    player.cursor_stack.create_blueprint{ surface = world.surface(), force = player.force,
+      area = { { world.ORIGIN.x - 2, world.ORIGIN.y + 6 },
+               { world.ORIGIN.x + 2, world.ORIGIN.y + 10 } }, include_entities = true }
+    assert.is_true(player.cursor_stack.is_blueprint_setup(), "nothing went into the blueprint")
+
+    world.refresh()
+    assert.is_nil(storage.terminal_belts[feeding.unit_number],
+      "a belt in the middle of a working line was already being watched")
+
+    player.build_from_cursor{ position = world.at(4, 0) }
+    local pasted = belts[5].get_control_behavior()
+    --[[@cast pasted LuaTransportBeltControlBehavior]]
+    assert.is_true(pasted.circuit_enable_disable,
+      "the blueprint did not put the condition on the belt, so the rest proves nothing")
+    assert.is_not_nil(storage.terminal_belts[feeding.unit_number],
+      "stamping the condition on did not make the mod look at what feeds it")
+  end)
+
   it("is noticed when the setting is pasted onto it", function()
     -- Nothing tells a mod that a wire has been connected or a condition set, so a belt
     -- that becomes circuit controlled after the mod last read the map would otherwise be

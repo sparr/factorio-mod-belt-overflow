@@ -134,6 +134,24 @@ end
 ---Whether anything at all is waiting to take items off this entity.
 ---@param entity LuaEntity
 ---@return boolean
+---Which belts the mod is watching, taken from the marks it draws on them.
+---
+---There is no asking it directly, and no need to: with the mark setting switched on it
+---draws one sprite on every belt it watches, and a render object names the entity it is
+---attached to. Switched on from here rather than by hand, because a throwaway audit
+---environment is exactly where turning a player's setting on is harmless.
+local function watched_set()
+  local watched = {}
+  for _, object in pairs(rendering.get_all_objects("belt-overflow")) do
+    local target = object.valid and object.target
+    local entity = target and target.entity
+    if entity and entity.valid and entity.unit_number then
+      watched[entity.unit_number] = true
+    end
+  end
+  return watched
+end
+
 local function is_end_of_line(entity)
   local kind = entity.type
   if kind == "underground-belt" and entity.belt_to_ground_type == "input" then
@@ -394,6 +412,7 @@ local function audit(round_name)
   local totals, buckets, examples = {}, {}, {}
   local ends, ends_full, missed = 0, 0, 0
   local overboard, thrown = ejected_origins()
+  local watched = watched_set()
 
   each_belt(function(entity, surface)
     local kind = entity.type
@@ -449,11 +468,14 @@ local function audit(round_name)
         feeds[#feeds + 1] = "its own far half"
       end
       examples[#examples + 1] =
-        ("%s on %s at %.1f,%.1f dir=%d shape=%s lanes[%s] status=%s feeds[%s] spill spot: %s")
+        ("%s on %s at %.1f,%.1f dir=%d shape=%s lanes[%s] status=%s feeds[%s] watched=%s "
+          .. "spill spot: %s")
           :format(kind, surface.name, entity.position.x, entity.position.y,
             entity.direction, kind == "transport-belt" and entity.belt_shape or "-",
             table.concat(shown, " "), tostring(entity.status),
-            table.concat(feeds, ","), table.concat(at_spot, ", "))
+            table.concat(feeds, ","),
+            tostring(watched[entity.unit_number] or false),
+            table.concat(at_spot, ", "))
     end
   end)
 
@@ -608,6 +630,10 @@ script.on_event(defines.events.on_tick, function(event)
   local age = event.tick - storage.t0
   if age % 200 == 0 then
     log(("AUDIT tick %d, %d into the run"):format(event.tick, age))
+  end
+  if event.tick == 1 or storage.marks_on == nil then
+    storage.marks_on = true
+    settings.global["belt_overflow_draw_indicators"] = { value = true }
   end
   local per = SETTLE + WINDOW
   for index, round in ipairs(ROUNDS) do

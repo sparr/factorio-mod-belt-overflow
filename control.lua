@@ -280,97 +280,6 @@ local function items_on(entity)
   return total
 end
 
----Take an item back off whichever of an entity's lanes has it.
----@param entity BeltLikeEntity
----@param itemstack ItemStackDefinition
----@return integer how many came off
-local function take_back(entity, itemstack)
-  for line = 1, LANES[entity.type] or 2 do
-    local taken = entity.get_transport_line(line).remove_item(itemstack)
-    if taken > 0 then return taken end
-  end
-  return 0
-end
-
---- Where the search for a hole in the world starts, and what it multiplies by each time it
---- finds nothing. Most belts that need this are near a rim, so the first look answers them
---- for the price of a few tiles; a belt deep inside a platform is rarer and pays more.
-local VOID_FIRST, VOID_GROWTH = 4, 4
-
----How far this surface reaches from a spot, at most.
----
----The furthest corner of the furthest chunk it has. A search wider than that has nothing
----left to find, which is what tells the growing look when to stop. Counting chunks is only
----ever done for a platform, and only when every smaller look has already failed.
----@param surface LuaSurface
----@param from Vector
----@return number
-local function surface_extent(surface, from)
-  local furthest = 0
-  for chunk in surface.get_chunks() do
-    local left, top = chunk.x * 32, chunk.y * 32
-    for _, corner in ipairs({ { left, top }, { left + 32, top }, { left, top + 32 },
-                             { left + 32, top + 32 } }) do
-      local dx, dy = corner[1] - from[1], corner[2] - from[2]
-      local away = (dx * dx) + (dy * dy)
-      if away > furthest then furthest = away end
-    end
-  end
-  return math.sqrt(furthest)
-end
-
----The nearest hole in the world to a spot.
----
----Asked of the tiles by what they collide with rather than by name, so that anything that
----is a hole counts, whatever a mod calls it.
----@param surface LuaSurface
----@param from Vector
----@param limit integer? how far to look, or nil for as far as the surface goes
----@return MapPosition?
-local function nearest_void(surface, from, limit)
-  local extent
-  local radius = VOID_FIRST
-  while true do
-    local look = (limit and radius > limit) and limit or radius
-    local tiles = surface.find_tiles_filtered{
-      position = { from[1], from[2] }, radius = look, collision_mask = "empty_space" }
-    local best, nearest
-    for i = 1, #tiles do
-      local at = tiles[i].position
-      local dx, dy = (at.x + 0.5) - from[1], (at.y + 0.5) - from[2]
-      local away = (dx * dx) + (dy * dy)
-      if nearest == nil or away < nearest then best, nearest = at, away end
-    end
-    if best then return { x = best.x + 0.5, y = best.y + 0.5 } end
-    if limit and look >= limit then return nil end
-    extent = extent or surface_extent(surface, from)
-    if look >= extent then return nil end
-    radius = radius * VOID_GROWTH
-  end
-end
-
----The nearest hole, remembered between polls.
----
----A belt that has run out of floor stays run out of floor, and the edge it threw its last
----item over is almost certainly where the next one goes. Checked rather than trusted: a
----platform can be built out over what used to be a hole.
----@param terminal_belt TerminalBelt
----@param line integer
----@param surface LuaSurface
----@param from Vector
----@return MapPosition?
-local function remembered_void(terminal_belt, line, surface, from)
-  terminal_belt.edges = terminal_belt.edges or {}
-  local known = terminal_belt.edges[line]
-  if known then
-    local tile = surface.get_tile(known.x, known.y)
-    if tile.valid and tile.collides_with("empty_space") then return known end
-  end
-  local found = nearest_void(surface, from, spill_reach)
-  terminal_belt.edges[line] = found
-  return found
-end
-
 ---The belt feeding this one, if there is exactly one worth following back to.
 ---
 ---Used when a dead end has buried itself: what comes off it has to come from somewhere, and
@@ -749,50 +658,47 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                   landed_at = made[1].position
                 end
                 returned = items_on(entity) > before
-                placed = #made > 0
-                if not placed and not returned then
-                  -- a belt other than this one standing where it was aimed has taken
-                  -- it and is carrying it away, which is a fine place for it to go
-                  for _, near in pairs(entity.surface.find_entities_filtered{
-                      position = spill_pos, radius = 0.4,
-                      type = {"transport-belt","underground-belt","splitter",
-                              "linked-belt"} }) do
-                    if near ~= entity then placed = true break end
-                  end
-                end
+                -- An empty answer is taken to mean a belt is carrying it away.
+                --
+                -- Spilling makes an entity for what lands on the ground and nothing at
+                -- all for what lands on a belt, so an empty answer means either that a
+                -- belt has taken the item or that nowhere would have it. The two want
+                -- opposite treatment, and there is nothing to ask: guessing "nowhere"
+                -- and putting the item back, when a belt in fact has it, makes an item
+                -- that never existed, which is worse than losing one.
+                --
+                -- Which is likelier can be said, though. Spilling takes the nearest
+                -- free slot and keeps looking outward, and the ground takes a great
+                -- deal: nine hundred spills into open ground never once failed and
+                -- reached only seven tiles, and that was one item at a time, without
+                -- this mod's own habit of topping a heap up to a full stack before
+                -- starting another, which is fifty to two hundred items to a heap.
+                -- Buildings do not stop it either -- a chest on every tile of a
+                -- thirteen by thirteen yard and every spill still landed. "Nowhere at
+                -- all" wants the reach setting turned down by hand and then water or a
+                -- hole in every direction within it, which is a corner of the game
+                -- rather than a factory anybody has.
+                --
+                -- A second return value naming what went onto belts is asked for at
+                -- https://forums.factorio.com/viewtopic.php?t=136097. When that lands
+                -- this becomes `local made, on_belts = ...`, the guess goes away, and
+                -- so do the tests switched off in nowhere.lua and platforms.lua.
+                --
+                -- Only when the item came back to this very belt is the answer known,
+                -- and then it is not placed: that is what moves the taking further up
+                -- the line for a belt buried in its own overflow.
+                placed = #made > 0 or not returned
               end
 
-              if not placed and entity.surface.platform then
-                -- Nothing on this floor will take it, and a platform's floor is all
-                -- the floor there is: looking further out finds more of the same and
-                -- then the edge. Over the side is where the rest of this platform's
-                -- overflow goes, so this can go the same way rather than back onto a
-                -- belt that is already stuck, which is how it stays stuck.
-                local edge = remembered_void(terminal_belt, line,
-                  entity.surface, spill_pos)
-                if edge and returned then
-                  -- it bounced back onto this belt a moment ago; take it off again,
-                  -- and if it will not come off then leave it rather than making a
-                  -- second one
-                  local again = take_back(entity, itemstack)
-                  if again > 0 then itemstack.count = again else edge = nil end
-                end
-                if edge then
-                  local dx, dy = edge.x - spill_pos[1], edge.y - spill_pos[2]
-                  local far = math.sqrt((dx * dx) + (dy * dy))
-                  -- thrown outward, the way it was already heading, rather than back
-                  -- across the floor it could not land on
-                  local away = far > 0 and { dx / far, dy / far }
-                    or { ahead[1], ahead[2] }
-                  entity.surface.platform.eject_item(itemstack, { edge.x, edge.y }, away)
-                  placed = true
-                end
-              end
-
-              if not placed and not returned then
-                -- nothing would take it, so it goes back where it came from
-                tl.insert_at_back(itemstack)
-              end
+              -- A platform whose floor will take no more used to look for the nearest
+              -- edge and throw the item over it, and a belt anywhere else used to put
+              -- the item back where it came from. Both hung on knowing that nothing had
+              -- taken it, which the guess above no longer claims to know, and both did
+              -- the wrong thing when a belt had: one threw a second copy into space and
+              -- the other put a second copy on the belt. A platform is where that was
+              -- likeliest, its floor being small, finite and mostly belt. They come back
+              -- with the return value asked for above, and the search for the nearest
+              -- edge is in the history beside them.
 
               -- Whether to keep taking from here, or from further back.
               --

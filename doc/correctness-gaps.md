@@ -139,72 +139,85 @@ a dead end.
 **Residual:** an arrival that lands at exactly the position the departing item vacated is
 indistinguishable from a departure. It costs one reading.
 
-### An item spilled onto a belt that is not the one it was aimed at
+### An item nothing will take is lost
 
-**Trigger:** the tile a belt aims at will not take the item, spilling searches outward, and
-what it finds is another belt rather than bare ground.
+**Trigger:** a spill that lands nowhere at all. `spill_item_stack` makes an entity for what
+lands on the ground and nothing whatsoever for what lands on a belt, so an empty answer means
+either that a belt has the item or that nowhere would have it. The mod assumes the first and
+does nothing, which loses the item when it was in fact the second.
 
-**Effect:** spilling makes no entity when an item lands on a belt, so the mod cannot tell
-that from nothing having happened. It checks whether the item came back to the belt it left,
-and whether a belt stands where it was aimed, but a belt further out is neither.
+**Why that way round:** assuming the second means putting the item back, which makes an item
+that never existed whenever a belt really had taken it -- and that was happening constantly.
+Every belt feeding a loader was doing it: the spill went onto the loader, the check for "a
+belt at the spot" did not count loaders, and a copy went back on the belt. Minting items is
+worse than losing them, and the losing is far rarer than the minting was.
 
-**Consequence:** **the one remaining way the mod can make an item that did not exist**, by
-two routes. On a planet the item is put back on the belt it came from, having also been put
-on the other belt. On a space platform the branch below runs first and throws a second copy
-over the side instead.
+**How rare:** spilling takes the nearest free slot and keeps looking outward, and the ground
+takes a great deal. Nine hundred spills into open ground never once failed and reached only
+seven tiles, and that was one item at a time, without the mod's own habit of topping a heap
+up to a full stack first. A chest on every tile of a thirteen by thirteen yard did not stop
+it either. "Nowhere at all" wants the reach setting turned down by hand and then water or a
+hole in every direction within it. Two tests in `nowhere.lua` arrange exactly that and are
+switched off until the engine will say what a spill put on a belt.
 
-**How near it is:** spilling takes the nearest free slot, belt or ground, and does not reach
-past free ground for a belt. Measured with open ground all round, a belt one tile from the
-spot took nothing at all in ten tries while every item landed on the ground at the spot
-itself; a belt standing on the spot took six of ten. So this needs no free ground nearer
-than the nearest belt with room, and that belt further from the spot than the tile the mod
-checks. That is a local condition rather than a buried map, and a jammed dead end works its
-way towards it: its pile grows outward from the same spot, and when the frontier passes a
-neighbouring belt that belt becomes the nearest free slot and stays one. Moving the taking
-further up the line does not help, since the putting down stays where it was.
+**On a space platform it is not rare.** The floor is small, finite and mostly belt, so
+nowhere is reached routinely. An overflow there used to go over the nearest edge; it is now
+lost instead, because throwing it over the side when a belt had in fact taken it threw a
+second copy. A belt pointed off the edge still throws what comes off it clear, since nothing
+is being guessed there. Two tests in `platforms.lua` are switched off for it.
 
-How long that takes is the saving grace. The ground is filled a stack at a time, not an item
-at a time: each spill tops up the heap this belt made last time until it holds a full stack,
-so the frontier does not move at all for fifty to two hundred items, and `reaches` does not
-either. A yellow belt fills one heap in about seven seconds and a tile's worth of them in
-half a minute, which puts a belt two tiles off some thousands of items away -- minutes of
-unbroken jamming at best, hours at an ordinary rate. And the other half of the condition
-keeps it rarer still: a dead end with open ground in front lands every spill at the spot
-itself and never touches a belt at all.
-
-**Where it bites hardest:** a space platform, whose floor is small, finite and mostly belt,
-so "nothing on this floor will take it" is reached routinely and every such reading is a
-chance for a belt to have taken it.
-
-**What is actually missing:** only the report. `spill_item_stack` puts the item on the belt
-perfectly well -- measured on a stopped belt, it lays items down one per call at spaced
-positions, three to a lane, and on the call after the lane fills it returns a ground entity
-instead, so it honours spacing and capacity and falls back to the ground by itself. What it
-will not say is which of the two it did. A request for a second return value naming the
-items it put on belts is filed at https://forums.factorio.com/viewtopic.php?t=136097; if it
-lands, this entry closes with `local made, on_belts = surface.spill_item_stack{...}` and
-nothing else, and `on_belts == nil` distinguishes an engine that has it from one that does
+**Would close it:** a second return value from `spill_item_stack` naming what it put on
+belts, asked for at https://forums.factorio.com/viewtopic.php?t=136097. It becomes
+`local made, on_belts = surface.spill_item_stack{...}` and the guess goes away, along with
+all four switched-off tests; `on_belts == nil` tells an engine that has it from one that does
 not, so no version check is wanted either.
 
-**Stopgaps, none yet taken:**
-
-- *Count the belts within reach before and after the spill.* Exact, demonstrated on a belt
-  three tiles off with the ground between it buried, and no change to what a player sees.
-  Costs a `find_entities_filtered` and a `get_item_count` per lane on every spill, which is
-  only affordable if the radius is kept small -- and it can be, since the last landing
-  distance is already tracked for the marker-move-back and bounds where the next one can go.
-  The spill's own `max_radius` has to be tied to the radius searched, or the bound is a
-  guess rather than a fact.
-- *Let the item be destroyed when nothing takes it.* Two deletions and the duplication
-  becomes impossible, since the stack leaves the lane once and is never put back. It turns a
-  belt whose surroundings have filled from something that jams visibly into something that
-  quietly consumes everything reaching it, and it does not help the space platform branch,
-  where doing nothing and throwing the item overboard are different actions.
-
-**Already ruled out:** handing the item to a neighbouring belt deliberately. Placing it with
+**Already ruled out:** placing the item on the neighbouring belt deliberately.
 `create_entity` ignores belt spacing entirely -- a lane of a tile that holds four accepted
 twelve at one position -- and `insert_at_back` means the back of the whole merged run, which
-can be a long way upstream.
+can be a long way upstream. Counting the items on every belt within reach either side of the
+spill does tell the cases apart exactly, and was measured doing so, but the count has to be
+taken before the spill and so is paid on every one of them.
+
+### A belt taking what the far end could have had
+
+**Trigger:** a belt that is a dead end because what it hands over to is *slower*, rather than
+because it takes nothing. A fast belt handing over to a slow one is the case; so is a belt
+feeding a loader, which the mod calls a dead end whatever the loader is doing.
+
+**Effect:** the far end gets about half of what it should. Measured on the `mixed.lua`
+fixture -- four express belts into six yellow ones into a loader and a chest -- the chest
+takes 0.253 items a tick with the mod kept off and 0.124 with it watching, while 648 items
+go on the ground.
+
+**Why:** `poll_interval_of` works the window out from `belt_speed_of(entity)`, the speed of
+the belt being watched. An item's turn to leave comes round at the speed of whatever is
+taking it. Express to yellow is a window of three ticks against a turn that comes every
+eight, so five readings in eight find an item that has simply not been called yet and take
+it. The comment on that function already says what is wrong with that: "a window shorter
+than that calls an item held up before its turn has even come round -- which means taking it
+before whatever is at the end of the line has had its chance at it."
+
+**How it hid:** the same fixture was duplicating items at the loader, because spilling put
+them on the loader, the mod could not tell, and put a copy back on the belt. The two were
+within a few percent of each other, so the test that exists to catch exactly this passed.
+Both are old. Neither would have hidden the other if the test had measured against what the
+fixture delivers with the mod switched off, rather than against a figure worked out from
+belt speeds, which counterfeit items satisfy just as well.
+
+**What recognises it:** the speed of the *second* item along the lane, which is the
+throughput of the join and can be read off the belt without knowing anything about what is
+ahead. Measured over 120 ticks on an express belt: no second item at all when running
+freely, 0.03125 tiles a tick when metered by a yellow belt -- the yellow belt's own speed --
+and 0.00000 when there is nothing ahead at all. The front item cannot say this, because it
+stops at the end of the lane on every belt that hands over, flowing or not. It also gives
+the amount rather than only the fact, `(belt_speed - observed) / ITEM_SPACING` items a tick,
+which is the surplus and no more, and it answers the loader with no rule about loaders: a
+receiver of equal speed leaves nothing over.
+
+**Not yet built.** The signal is clean averaged over a hundred ticks and too noisy over one
+reading interval, since a metered belt's second item either moves a whole step or none at
+all depending where in the receiver's cycle the look lands.
 
 ### An item id reused
 

@@ -58,8 +58,11 @@ script.on_event(defines.events.on_tick, function(event)
     if event.tick < 2 then return end
     -- said before any of the work, so that a run which is not ticking can be told from one
     -- that is merely slow
-    say(("slice: ticking, about to look at every chunk on %d surfaces"):format(
-      table_size(game.surfaces)))
+    -- counted with a loop: game.surfaces is a custom table, which is userdata, and
+    -- table_size refuses it
+    local surfaces = 0
+    for _ in pairs(game.surfaces) do surfaces = surfaces + 1 end
+    say(("slice: ticking, about to look at every chunk on %d surfaces"):format(surfaces))
     storage.doomed = plan()
     storage.at = 1
     return

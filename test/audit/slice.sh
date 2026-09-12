@@ -93,15 +93,23 @@ server=$!
 # ticking before it does any work, so nothing from it within a couple of minutes of loading
 # means the game is not running the script at all -- paused, most likely -- and waiting
 # longer will not help.
+# Loading comes first and is most of the wait on a large save -- three and a half minutes
+# for a 331MB one -- so the clock for "has the script said anything" only starts once the
+# game says it is in the map. Timing from launch instead gave up before loading finished.
+for _ in $(seq 1 "${BO_SLICE_LOAD:-900}"); do
+    grep -q "to(InGame)" "$data/run.log" 2>/dev/null && break
+    kill -0 "$server" 2>/dev/null || break
+    sleep 1
+done
 started=false
-for _ in $(seq 1 "${BO_SLICE_START:-240}"); do
+for _ in $(seq 1 "${BO_SLICE_START:-90}"); do
     [[ -s "$data/script-output/bo-slice.txt" ]] && { started=true; break; }
     kill -0 "$server" 2>/dev/null || break
     sleep 1
 done
 if [[ "$started" != true ]]; then
     kill -TERM "$server" 2>/dev/null || true
-    echo "the slice mod never said anything, so the game is not ticking its script." >&2
+    echo "the game reached the map but the slice mod never said anything." >&2
     echo "the end of $data/run.log:" >&2
     tail -8 "$data/run.log" >&2
     exit 1

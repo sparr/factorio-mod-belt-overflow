@@ -224,6 +224,23 @@ step("an area cloned in bulk", function()
         area = {{97, 119}, {107, 122}}, type = "transport-belt"})
 end)
 
+step("belts cloned with a brush", function()
+    -- The third way of cloning, and the one the mod stopped listening to on_entity_cloned
+    -- for. clone_entities and clone_area were both measured; this is the one left, and it
+    -- takes a list of tile positions rather than an area.
+    local sources = surf().find_entities_filtered{area = {{97, 99}, {107, 102}},
+        type = "transport-belt"}
+    local tiles = {}
+    for _, e in pairs(sources) do
+        tiles[#tiles + 1] = {math.floor(e.position.x), math.floor(e.position.y)}
+    end
+    surf().clone_brush{source_offset = {0, 0}, destination_offset = {0, 30},
+        source_positions = tiles, destination_surface = surf()}
+    say("    brushed " .. #tiles .. " tiles; triggers heard: " .. triggers())
+    say("    belts that landed: " .. #surf().find_entities_filtered{
+        area = {{95, 128}, {110, 134}}, type = "transport-belt"})
+end)
+
 step("a belt built by a player out of the cursor", function()
     local p = game.players[1]
     if p == nil then say("    no player in this save") return end

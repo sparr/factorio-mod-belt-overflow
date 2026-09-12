@@ -103,7 +103,7 @@ Measured, all of them firing exactly once per belt built:
 | `create_entity` with `create_build_effect_smoke = false` | yes |
 | a ghost revived, with or without `raise_revive` | yes |
 | fast replaced by a faster belt | yes, and the old one is gone |
-| `clone_entities` and `clone_area`, in bulk | yes, one per belt |
+| `clone_entities`, `clone_area` and `clone_brush` | yes, one per belt |
 | a player building out of the cursor | yes, and `on_built_entity` as well |
 | on a surface created the same tick | yes, with the right `surface_index` |
 | an underground, a splitter, a loader, a linked belt | yes |
@@ -291,15 +291,32 @@ heard by us alone.
    worth hearing about because a belt handing over to one is a dead end; a loader is not worth
    judging, because `LANES` has no entry for one and it would be watched forever as a
    two-lane dead end.
-6. The existing build and mine handlers are untouched. A belt built with `raise_built = true`
-   therefore arrives twice -- once through the event, once through the queue a tick later --
-   and is looked at twice. That is deliberate: the second look is what catches a mod that
-   configures a belt after building it, which the probe caught one doing. It costs one extra
-   neighborhood check per belt built, bounded by the drain budget.
+6. **The build events are gone.** `on_built_entity`, `script_raised_built`,
+   `script_raised_revive` and `on_entity_cloned` were each measured firing the trigger as
+   well, so each was telling the mod a second time what it already knew, and each cost a
+   second neighborhood check per belt built. One road now, not two: every belt is judged on
+   the tick after it appears, by which time whoever built it has finished configuring it.
+
+   `on_robot_built_entity` and `on_space_platform_built_entity` stay, and it is worth being
+   plain that they are kept for want of evidence rather than because they are known to be
+   needed. Neither path could be driven in the harness -- no construction robot will leave a
+   roboport in it, and a platform builds with robots too -- so the trigger firing for them is
+   inferred from a ghost revived by script, which is the same operation from another caller,
+   rather than measured. A switched-off test in `test/ft/created.lua` records what was tried
+   and would settle it.
+
+   Removal events are all still listened to. A `created_effect` says nothing about a belt
+   going away, and `register_on_object_destroyed` is not in yet.
 7. `complain_if_deaf` reads `created_effect` back off the prototypes at startup and writes a
    line to the log naming any belt or loader prototype that no longer carries ours. Appending
    protects against a mod that appends; nothing protects against one that assigns over the
    whole field, and the failure is otherwise completely silent.
+
+One consequence worth stating, because it is a behaviour change rather than an
+implementation detail: a belt a player builds by hand is now judged on the following tick
+instead of within the build itself. For a mod about what comes off the end of a full belt
+that is nothing -- items take far longer than a tick to arrive -- but it is the commonest path
+there is, so it has tests of its own rather than riding on the silent ones.
 
 `test/ft/created.lua` covers it, counted in ticks. Every test in it was checked by disabling
 the handler and confirming that it fails -- which matters more than it sounds, because the
@@ -419,6 +436,18 @@ so.
 If another mod replaces the field rather than appending to it, creation stops being heard for
 those prototypes and the reading is the only thing left. `complain_if_deaf` makes it visible
 in the log rather than silent, which is as far as this mod can go on its own.
+
+**This one got worse when the build events were removed, and that is the honest price of the
+simplification.** While `on_built_entity` and its siblings were still registered, a clobbered
+trigger cost only the belts a script built quietly; everything a player or another mod
+announced was still heard. Now the trigger is the only creation notice there is for all of
+those paths, so a prototype that loses it goes dark until the map is read again.
+
+If that ever turns out to happen in the wild, the fix is not to put the four handlers back
+unconditionally. It is to register them only for the prototypes `complain_if_deaf` names --
+`on_built_entity` takes an event filter, so it can be asked about those names and nothing
+else. The decision has to be made where the handlers are registered rather than in `on_init`,
+because event registrations do not survive into a session that merely loads a save.
 
 ### So the cadence should not change yet
 

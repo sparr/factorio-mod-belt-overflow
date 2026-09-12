@@ -21,7 +21,13 @@ local E = defines.direction.east
 local S = defines.direction.south
 
 before_each(world.clear)
-after_each(world.clear)
+after_each(function()
+  -- sit_down as well as clear, because tests here move the player and fill its hands, and a
+  -- character left standing in the arena blocks the next test's belts -- which is what
+  -- world.stand_at's own comment warns about.
+  world.sit_down()
+  world.clear()
+end)
 
 ---A belt conjured into place the way a careless script does it: nothing raised at all.
 ---@param name string
@@ -104,6 +110,41 @@ describe("a belt built without a word", function()
 
 end)
 
+describe("a belt a player builds by hand", function()
+  -- The mod listened to on_built_entity for this until the trigger made it a second telling
+  -- of the same news, and it is the commonest way a belt ever appears. So it gets its own
+  -- test rather than riding on the silent ones: if the trigger ever stops firing for a player
+  -- building out of the cursor, this is what says so.
+  it("is watched a tick later, not in the tick it was built", function()
+    world.stand_at(0, 3)
+    world.hold("transport-belt")
+    world.player().build_from_cursor{ position = world.at(0, 0), direction = E }
+    local belt = world.surface().find_entity("transport-belt", world.at(0, 0))
+    assert.is_not_nil(belt, "the player built nothing")
+    assert.is_false(watched(belt),
+      "judged inside the build, where the belt is not joined to anything yet")
+    after_ticks(1, function()
+      assert.is_true(watched(belt),
+        "a belt a player built by hand is not watched, so nothing heard it")
+    end)
+  end)
+
+  it("stops being watched a tick after the player extends the line", function()
+    world.stand_at(0, 3)
+    world.hold("transport-belt")
+    world.player().build_from_cursor{ position = world.at(0, 0), direction = E }
+    local first = world.surface().find_entity("transport-belt", world.at(0, 0))
+    after_ticks(1, function()
+      assert.is_true(watched(first), "it was never watched, so this proves nothing")
+      world.player().build_from_cursor{ position = world.at(1, 0), direction = E }
+    end)
+    after_ticks(2, function()
+      assert.is_false(watched(first),
+        "the first belt is still a dead end although the player gave it somewhere to go")
+    end)
+  end)
+end)
+
 describe("a great many belts built in one tick", function()
   -- More than one tick's worth, so the queue has to carry the rest over. The point is that
   -- none are dropped, not that all are judged at once.
@@ -166,7 +207,7 @@ end
 describe("a loader that becomes a second feeder", function()
   it("is what a full re-read of the map already thought", function()
     -- The premise, established on its own. If this fails then the rest of this block is
-    -- testing the wrong thing rather than testing an event path.
+    -- testing the wrong thing rather than testing a notification.
     local feeder = corner_with_room()
     world.chest(-2, 0)
     world.loader("loader", -1, 0, E, "output")
@@ -176,33 +217,89 @@ describe("a loader that becomes a second feeder", function()
       .. "there is no gap here to close")
   end)
 
-  it("is heard when a player builds it", function()
-    -- No event about a loader reached anything at all until this was fixed -- a player
-    -- building one by hand went unheard exactly as a script did -- so this is the cheaper
-    -- half of the fix and has nothing to do with the created_effect.
-    local feeder = corner_with_room()
-    after_ticks(1, function()
-      -- A tick first, so that the belts the fixture built have been through the queue and
-      -- out of it. Without that wait they are still in it, and the tick after the loader
-      -- appears re-judges the feeder for its own sake and the test passes whether or not
-      -- anything heard the loader at all.
-      assert.is_false(watched(feeder), "the fixture settled into the wrong state")
-      world.chest(-2, 0)
-      world.loader("loader", -1, 0, E, "output")
-      assert.is_true(watched(feeder),
-        "building a loader was not heard, so the belt beside it is still thought to flow")
-    end)
-  end)
+  -- A player and a script reach this by the same road now. The mod listens to no build event
+  -- for a loader -- it listens to no build event for a belt either -- so both of them are
+  -- heard by the trigger on the prototype, and both are heard a tick later. Before there was
+  -- a trigger, neither was heard at all: onModifyEntity acted on the four belt types only, so
+  -- an event naming a loader was dropped, and the background reading was the only cure.
+  local WAYS = {
+    {
+      name = "a player builds it",
+      build = function() world.loader("loader", -1, 0, E, "output") end,
+    },
+    {
+      name = "a script conjures it, raising nothing",
+      build = function() conjure("loader", -0.5, 0, E, { type = "output" }) end,
+    },
+  }
 
-  it("is heard when a script builds it without a word", function()
-    local feeder = corner_with_room()
-    after_ticks(1, function()
-      assert.is_false(watched(feeder), "the fixture settled into the wrong state")
-      world.chest(-2, 0)
-      conjure("loader", -0.5, 0, E, { type = "output" })
+  for _, way in ipairs(WAYS) do
+    it("is heard a tick after " .. way.name, function()
+      local feeder = corner_with_room()
+      after_ticks(1, function()
+        -- A tick first, so the belts the fixture built have been through the queue and out
+        -- of it. Without that wait they are still in it, and the tick after the loader
+        -- appears re-judges the feeder for its own sake: the test would pass whether or not
+        -- anything heard the loader at all.
+        assert.is_false(watched(feeder), "the fixture settled into the wrong state")
+        world.chest(-2, 0)
+        way.build()
+      end)
+      after_ticks(2, function()
+        assert.is_true(watched(feeder),
+          "the loader was not heard, so the belt beside it is still thought to flow")
+      end)
     end)
-    after_ticks(2, function()
-      assert.is_true(watched(feeder), "a loader conjured into place was not heard")
+  end
+end)
+
+describe("a belt a construction robot builds", function()
+  -- Switched off, and worth keeping switched off rather than deleting, because it is the one
+  -- creation path nothing here reaches.
+  --
+  -- No construction robot will leave a roboport in this harness. Everything the game will
+  -- report says one should: the roboport is on a real electric network with a full buffer and
+  -- a status of working, five robots are available to its logistic network, transport belts
+  -- are in its material slots, the ghost reports is_registered_for_construction, and the
+  -- network's own cell says the ghost is inside its construction range of 55 tiles. Thirty
+  -- seconds of game time pass and no robot is ever created. Researching construction
+  -- robotics, moving the character out of the arena, and powering the port two different ways
+  -- all made no difference.
+  --
+  -- So on_robot_built_entity stays registered. Not because it is known to be needed -- the
+  -- probe measured a ghost revived by script firing the trigger, and a robot finishing a
+  -- ghost is that same revive -- but because measured and inferred are different words, and
+  -- this is the test that would tell them apart.
+  it.skip("is watched, and a robot is what built it", function()
+    world.stand_at(25, 25)
+    local pole = world.place("medium-electric-pole", 0, 4, defines.direction.north)
+    local supply = world.place("electric-energy-interface", 2.5, 3.5, defines.direction.north)
+    supply.power_production = 1e7
+    local port = world.place("roboport", -0.5, 6.5, defines.direction.north)
+    port.get_inventory(defines.inventory.roboport_robot)
+      .insert{ name = "construction-robot", count = 5 }
+    port.get_inventory(defines.inventory.roboport_material)
+      .insert{ name = "transport-belt", count = 10 }
+    assert.is_not_nil(pole, "no pole")
+    -- A roboport sends nobody out until its buffer is over recharge_minimum, which is 40MJ
+    -- and fills at the 5MW its input flow limit allows. Filled outright instead. The network
+    -- still has to exist: a roboport with a full buffer and no network at all reports low
+    -- power for ever.
+    port.energy = 1e8
+
+    after_ticks(30, function()
+      assert.is_not_nil(port.electric_network_id, "the roboport is on no electric network")
+      local ghost = world.surface().create_entity{ name = "entity-ghost",
+        inner_name = "transport-belt", position = world.at(0, 0), direction = E,
+        force = "player" }
+      assert.is_not_nil(ghost, "no ghost was laid down for the robot to build")
+    end)
+
+    after_ticks(1800, function()
+      local belt = world.surface().find_entity("transport-belt", world.at(0, 0))
+      assert.is_not_nil(belt, "no robot ever built the ghost, so this proves nothing")
+      assert.is_true(watched(belt),
+        "the belt a robot built is not watched, so nothing heard it")
     end)
   end)
 end)

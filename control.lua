@@ -1399,36 +1399,37 @@ script.on_configuration_changed(onConfigurationChanged)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, onRuntimeModSettingChanged)
 
-script.on_event(defines.events.on_built_entity, onPlaceEntity)
+-- Almost nothing is listened to here for a belt appearing. The created_effect on the belt and
+-- loader prototypes raises belt-overflow-built for that, whoever built the belt and whether
+-- or not they raised anything, so on_built_entity, script_raised_built,
+-- script_raised_revive and on_entity_cloned all said a second time what the trigger had
+-- already said. Each of those four was measured firing the trigger as well: a player
+-- building out of the cursor, a script with raise_built, a ghost revived either way, and
+-- cloning by all three of the ways there are: one entity, an area, and a brush. The
+-- brush was added to the probe on noticing that it raises on_entity_cloned too and had
+-- not been tried. See test/probe.
+--
+-- Two are still listened to, and it is worth being plain that they are kept for want of
+-- evidence rather than because they are known to be needed. Neither path could be driven
+-- here: no construction robot will leave a roboport in the test harness, and a platform
+-- builds with robots too. A switched-off test in test/ft/created.lua says what was tried.
 script.on_event(defines.events.on_robot_built_entity, onPlaceEntity)
 -- A space platform builds its own belts, and says so in its own event rather than in the
 -- one construction robots use. Everything a player stamps onto a platform arrives this way.
 script.on_event(defines.events.on_space_platform_built_entity, onPlaceEntity)
 
--- a belt another mod put down, revived from a ghost or took away is as real as one a
--- player built, and these are how a script says it has done so. There is no matching
--- handler for script_raised_teleported because the engine will not teleport a belt, an
--- underground, a splitter or a linked belt at all: a mod that wants one somewhere else
--- has to destroy it and build it again, which these already hear.
-script.on_event(defines.events.script_raised_built, onPlaceEntity)
-script.on_event(defines.events.script_raised_revive, onPlaceEntity)
+-- Taking a belt away is another matter: a created_effect says nothing about it, and
+-- register_on_object_destroyed is not in yet, so every way of removing one is still heard
+-- here. There is no handler for script_raised_teleported because the engine will not
+-- teleport a belt, an underground, a splitter or a linked belt at all: a mod that wants one
+-- somewhere else has to destroy it and build it again, which these already hear.
 script.on_event(defines.events.script_raised_destroy, onRemoveEntity)
 
+-- Turning a belt creates nothing, so no trigger fires and these stay. A script turning one
+-- is heard by nothing at all, which is a gap rather than a handler.
 script.on_event(defines.events.on_player_rotated_entity, onPlaceEntity)
 -- flipping a belt turns a corner the other way, which changes what feeds what
 script.on_event(defines.events.on_player_flipped_entity, onPlaceEntity)
-
----A belt that has just been copied into existence, which the cloning events describe by
----where it went rather than by what it is.
----@param event EventData.on_entity_cloned
-local function onCloneEntity(event)
-  local entity = event.destination
-  if entity and entity.valid then
-    onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
-  end
-end
-
-script.on_event(defines.events.on_entity_cloned, onCloneEntity)
 
 ---Something about a belt may have changed that nothing tells the mod about directly.
 ---

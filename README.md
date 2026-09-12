@@ -21,7 +21,20 @@ Suggested approaches for minimizing damage from overflow:
 
 ## For other mods
 
-This mod works out which belts might overflow when it hears a belt built, rotated or removed nearby. A script that changes belts without raising `script_raised_built` or `script_raised_destroy`, or that wires a belt to a circuit, says nothing it can hear, and there is no event for either. It reads the map again in the background for those, at a fixed cost per tick, so nothing stays wrong indefinitely; a small map comes round in moments and a large one in around a minute. To have a change picked up at once instead, tell it directly:
+This mod works out which belts might overflow when it hears a belt built, rotated or removed nearby.
+
+**You do not have to raise anything when you build a belt.** The mod puts a `created_effect` on every belt, underground, splitter, linked belt and loader prototype, so the engine tells it whenever one of those is created, whatever created it and whether or not `raise_built` was passed. It hears the belt on the tick it appears and looks it over on the next one. Nothing is asked of you, and raising `script_raised_built` purely to inform this mod is no longer worth doing.
+
+What it still cannot see is a belt that is turned by script, a linked pair joined by `connect_linked_belts`, a belt destroyed without `raise_destroy`, and a belt wired to a circuit or given a condition by script. The game raises nothing for any of those. It reads the map again in the background to catch them, at a fixed cost per tick, so nothing stays wrong indefinitely; a small map comes round in moments and a large one in around half a minute. To have one of them picked up at once instead, say so:
+
+```lua
+script.raise_event("belt-overflow-changed", { position = position, surface_index = 1 })
+script.raise_event("belt-overflow-changed", { chunk = chunk_position, surface_index = 1 })
+```
+
+`belt-overflow-changed` is a `custom-event` prototype, so its name is a constant you can write straight into your source and there is no id to fetch first. Guard the call with `script.active_mods["belt-overflow"]`, since raising an event no prototype declares is an error. Give it either a `position` or a `chunk`, and `surface_index` or `surface`; a `position` is the cheaper of the two and covers the usual case.
+
+The same work is reachable by remote call, which is the older door to the same room:
 
 ```lua
 remote.call("belt-overflow", "refreshPosition", position, surface)  -- one spot

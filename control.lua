@@ -905,12 +905,20 @@ local ACTIVE_GRACE = 60
 --- nil, which nothing complains about until the line is finally reached.
 local rescan_slice
 
+--- Likewise: the belts another mod built this tick, looked at now that it has finished
+--- building them.
+local drain_new_belts
+
 ---@param event EventData.on_tick
 local function onTick(event)
   local tick = event.tick
   local belts = storage.terminal_belts
   local active = storage.active_belts
   if active == nil then active = {} storage.active_belts = active end
+
+  -- Before anything is read, so that a belt that became a dead end while another mod was
+  -- building is watched from this tick rather than the next one.
+  drain_new_belts()
 
   -- The short list: belts that have shed something lately, and so are the ones with a
   -- surplus still arriving. These are read on their own beat every tick, which is what
@@ -1137,18 +1145,25 @@ local function check_and_update_neighborhood(args)
 
   if removal then
     cleartermbelt(entity.unit_number--[[@as uint]])
-  else
+  elseif BELT_TYPES[entity.type] then
     check_and_update_entity{entity=entity}
   end
+  -- A loader reaches here too, because one appearing in front of a belt makes a dead end of
+  -- that belt and one going away unmakes it. Its neighbours are worth looking at for that
+  -- reason; the loader itself is not, since the mod never watches one. Asking would be
+  -- worse than pointless: terminal_belt_lines would call it a dead end with two lanes, and
+  -- LANES has no entry for a loader to say otherwise.
 end
 
 ---@param args params_entity_removal
 local function onModifyEntity(args)
   local entity=args.entity
-  if entity.type=="transport-belt" or
-    entity.type=="underground-belt" or
-    entity.type=="linked-belt" or
-    entity.type=="splitter" then
+  -- Loaders as well as belts. A belt handing over to a loader is a dead end, so a loader
+  -- built in front of one changes that belt's answer and a loader taken away changes it
+  -- back. Until this let them through, no event about a loader reached anything at all --
+  -- a player building one by hand went unheard just as a script did -- and only the
+  -- background reading of the map ever put it right.
+  if BELT_TYPES[entity.type] or LOADER_TYPES[entity.type] then
     check_and_update_neighborhood(args)
   end
 end
@@ -1160,6 +1175,57 @@ end
 local function onRemoveEntity(event)
   onModifyEntity{entity=event.entity, removal=true}
 end
+
+---A belt has just been built, by whoever, and is waiting to be looked at.
+---
+---This runs inside the create_entity that made it, before the engine has joined it to
+---anything: measured in test/probe, belt_neighbours is empty here in every case, including a
+---belt put down beside one that has stood there for ticks. Judging a belt needs to know what
+---it hands over to, so nothing can be decided here.
+---
+---Nor should it be. A mod that builds a belt often configures it straight afterwards -- the
+---probe caught one created facing east and turned south by the script that built it -- so an
+---answer worked out now would be an answer about a belt that no longer exists in that form.
+---
+---So this writes the belt down and stops. The top of the next tick looks at it, by which
+---time create_entity has returned and whatever else that mod was doing is done.
+---@param event EventData.on_script_trigger_effect
+local function onBeltCreated(event)
+  local entity = event.source_entity
+  if entity == nil or not entity.valid then return end
+  local pending = storage.pending_builds
+  if pending == nil then pending = {} storage.pending_builds = pending end
+  -- Keyed by unit number, so a belt built and rebuilt in one tick is looked at once. The
+  -- entity itself is kept rather than its position, because storage holds a LuaEntity
+  -- across a save and a load perfectly well and the drain checks it is still valid.
+  pending[entity.unit_number] = entity
+end
+
+--- How many newly built belts are looked at in a tick.
+---
+--- Generous, because the usual answer is one and the point of all this is to act on the tick
+--- after the belt appears. It is here for the mod that clones a factory: ten thousand belts
+--- arriving at once would otherwise all be judged in a single tick, and a spike is the one
+--- thing the rest of this file is arranged to avoid. Whatever is left over waits a tick.
+local DRAIN_BUDGET = 256
+
+---Look at the belts built since the last tick.
+function drain_new_belts()
+  local pending = storage.pending_builds
+  if pending == nil then return end
+  local budget = DRAIN_BUDGET
+  for unit_number, entity in pairs(pending) do
+    if budget <= 0 then return end
+    budget = budget - 1
+    pending[unit_number] = nil
+    -- Built and taken away again before this came round, which the ordinary removal
+    -- handlers will have dealt with.
+    if entity.valid then
+      onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
+    end
+  end
+end
+
 
 
 ---Use find_entities_filtered across all chunks in all surfaces
@@ -1230,13 +1296,59 @@ local function updateIndicators()
   end
 end
 
+---Is the trigger this mod relies on still on the prototypes?
+---
+---data-final-fixes appends to whatever created_effect a prototype already has, so two mods
+---doing this get along. Nothing protects against a mod that *assigns* one instead, and the
+---failure is silent: belts another mod builds go back to waiting for the background reading,
+---which is a delay rather than a wrong answer and so shows up as nothing at all. Worth one
+---walk of a few prototypes at startup to say so in the log.
+---
+---The trigger is read rather than trusted because there is no other way to tell. A deep
+---search for the effect id, rather than a walk of the documented shape, because the shape is
+---nested three deep and this only has to find a string.
+local function created_effect_intact()
+  local function mentions(thing, depth)
+    if type(thing) ~= "table" or depth > 6 then return false end
+    if thing.effect_id == "belt-overflow-built" then return true end
+    for _, inner in pairs(thing) do
+      if mentions(inner, depth + 1) then return true end
+    end
+    return false
+  end
+  local missing = {}
+  for name, proto in pairs(prototypes.entity) do
+    if (BELT_TYPES[proto.type] or LOADER_TYPES[proto.type])
+        and not mentions(proto.created_effect, 0) then
+      missing[#missing + 1] = name
+    end
+  end
+  return missing
+end
+
+---Say so in the log if it is not, and carry on regardless. The background reading is still
+---there and still finds these belts, so this is worth a complaint and not worth refusing to
+---run over.
+local function complain_if_deaf()
+  local missing = created_effect_intact()
+  if #missing == 0 then return end
+  log("belt-overflow: another mod has replaced the created_effect on "
+    .. #missing .. " belt or loader prototypes rather than adding to it ("
+    .. table.concat(missing, ", ", 1, math.min(#missing, 8))
+    .. (#missing > 8 and ", ..." or "")
+    .. "). Belts those prototypes make will not be noticed until the mod next reads that "
+    .. "part of the map.")
+end
+
 local function onInit()
+  complain_if_deaf()
   if storage.terminal_belts == nil then
     refreshData()
   end
 end
 
 local function onConfigurationChanged()
+  complain_if_deaf()
   -- read the world again rather than trusting what was stored, since an update may have
   -- changed the shape of what is stored: this is where a save built by a version that
   -- kept one belt per position, whatever surface it was on, is put right
@@ -1384,6 +1496,31 @@ remote.add_interface("belt-overflow", {
   watching = watching,
 })
 
+---Another mod says it has changed something that nothing else would report.
+---
+---The counterpart to the trigger on the prototypes, and the only route there is for the
+---things the engine never mentions at all: a circuit condition set by script, a belt turned
+---by script, a linked pair joined. It does the same work as the remote calls beside it and
+---exists because an event is the easier half of a handshake -- the name is a constant a mod
+---can write into its own source, and more than one mod may listen.
+---@param event table
+local function onToldOfChange(event)
+  if type(event) ~= "table" then return end
+  local which = event.surface or event.surface_index
+  if event.chunk ~= nil then
+    refreshChunk(event.chunk, which)
+  elseif event.position ~= nil then
+    refreshPosition(event.position, which)
+  end
+end
+
+-- The engine raises this one itself, from the created_effect that data-final-fixes puts on
+-- every belt and loader prototype, whatever built the belt and whether or not that thing
+-- raised anything of its own.
+script.on_event("belt-overflow-built", onBeltCreated)
+-- and this one is raised by other mods
+script.on_event("belt-overflow-changed", onToldOfChange)
+
 -- bo-tests is never published, so this can never fire on a player's machine -- which
 -- matters, because the fixtures build belts and drop items on the ground.
 if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
@@ -1399,6 +1536,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.junctions",
     "test.ft.circuits",
     "test.ft.lifecycle",
+    "test.ft.created",
     "test.ft.surfaces",
     "test.ft.nowhere",
     "test.ft.piles",

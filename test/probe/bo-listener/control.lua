@@ -51,6 +51,13 @@ script.on_nth_tick(150, function()
             {position = {12.5, 34.5}, mod_name = "bo-listener"})
     end)
     say("raising bo-probe-told-by-another-mod: " .. (ok and "accepted" or ("REFUSED " .. tostring(err))))
+    -- And what happens to a mod that raises a name nothing declares, which is what a mod
+    -- guarding on script.active_mods is guarding against.
+    local ok2, err2 = pcall(function()
+        script.raise_event("bo-probe-no-such-event", {})
+    end)
+    say("raising a name no prototype declares: " ..
+        (ok2 and "accepted silently" or ("REFUSED " .. tostring(err2))))
 end)
 
 script.on_init(function()

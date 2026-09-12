@@ -24,8 +24,10 @@ end
 describe("being told about one spot", function()
   it("finds a belt that arrived without a word", function()
     local dead_end = conjure(0, 0)
+    -- Not yet judged rather than never going to be: the created_effect has written it down
+    -- and the next tick would look at it. No tick passes here, so what finds it is the call.
     assert.is_nil(storage.terminal_belts[dead_end.unit_number],
-      "the mod heard about a belt that raised nothing")
+      "the mod judged a belt inside the call that built it")
     assert.is_true(remote.call("belt-overflow", "refreshPosition", world.at(0, 0)))
     assert.is_not_nil(storage.terminal_belts[dead_end.unit_number],
       "being told about the spot did not find the belt on it")
@@ -70,5 +72,55 @@ describe("being told about one chunk", function()
     -- the last of the run is the dead end, and is the one that should be watched
     assert.is_not_nil(storage.terminal_belts[made[#made].unit_number],
       "the dead end in the chunk was not found")
+  end)
+end)
+
+describe("being told by the custom event instead", function()
+  -- The same work, reached by raising belt-overflow-changed rather than by a remote call.
+  -- Worth having because the name of a custom-event prototype is a constant another mod can
+  -- write into its own source: nothing has to be fetched from this mod first, and more than
+  -- one mod may listen.
+  --
+  -- These go through a silently destroyed belt rather than a silently built one, because a
+  -- belt built without a word is heard by the created_effect now and would be found a tick
+  -- later whatever these did. A belt destroyed without a word is still nobody's news.
+  it("finds the belt behind one that has gone", function()
+    local feeding = conjure(0, 16)
+    conjure(1, 16)
+    world.refresh()
+    assert.is_nil(storage.terminal_belts[feeding.unit_number],
+      "a belt with somewhere to go was being watched")
+    world.surface().find_entity("transport-belt", world.at(1, 16)).destroy()
+    script.raise_event("belt-overflow-changed", { position = world.at(1, 16) })
+    assert.is_not_nil(storage.terminal_belts[feeding.unit_number],
+      "raising the event did not put the mod straight about the spot")
+  end)
+
+  it("takes a chunk as well as a spot", function()
+    local feeding = conjure(0, 20)
+    conjure(1, 20)
+    world.refresh()
+    world.surface().find_entity("transport-belt", world.at(1, 20)).destroy()
+    local here = world.at(0, 20)
+    script.raise_event("belt-overflow-changed",
+      { chunk = { x = math.floor(here.x / 32), y = math.floor(here.y / 32) } })
+    assert.is_not_nil(storage.terminal_belts[feeding.unit_number],
+      "naming the chunk did not put the mod straight about it")
+  end)
+
+  it("takes a surface, and minds neither a missing one nor an empty table", function()
+    local elsewhere = world.elsewhere()
+    local dead_end = elsewhere.create_entity{ name = "transport-belt",
+      position = world.at(0, 24), direction = E, force = "player" }
+    script.raise_event("belt-overflow-changed",
+      { position = world.at(0, 24), surface_index = elsewhere.index })
+    assert.is_not_nil(storage.terminal_belts[dead_end.unit_number],
+      "a spot on another surface was not looked at")
+    -- Nothing useful in any of these, and a mod that raises one should not bring the game
+    -- down with it.
+    script.raise_event("belt-overflow-changed", {})
+    script.raise_event("belt-overflow-changed", { position = world.at(0, 24),
+      surface_index = 4242 })
+    script.raise_event("belt-overflow-changed", { position = "not a position" })
   end)
 end)

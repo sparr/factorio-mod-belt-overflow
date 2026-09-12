@@ -75,12 +75,15 @@ local WAYS_IN = {
   },
   {
     name = "a script builds it without saying so",
-    -- create_entity with no raise_built tells nobody, so there is nothing for the mod to
-    -- hear. Whether that is the mod's problem or the other script's is a fair question,
-    -- but a belt that sits there full and never spills is the same either way. What finds
-    -- it is the mod reading the map again in the background, so this one is given the time
-    -- that takes and no more.
-    silent = true,
+    -- create_entity with no raise_built tells nobody, and for a long time nothing here
+    -- heard it: what found the belt was the mod reading the map again in the background,
+    -- which this test used to be given the better part of a minute for. It is heard at
+    -- once now, by the created_effect on the belt prototypes, so the allowance is gone.
+    --
+    -- Dropping it does not prove the trigger works, and it is worth being plain about
+    -- that: this arena is small enough that the background reading comes round inside the
+    -- window the test already waits, so it passed without the allowance even before there
+    -- was a trigger. What proves the trigger is test/ft/created.lua, which counts in ticks.
     build = conjure,
   },
   {

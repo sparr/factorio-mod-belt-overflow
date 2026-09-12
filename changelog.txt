@@ -1,7 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
   Features:
-    - Another mod can now tell this one that a single spot or a single chunk has changed, rather than asking for every belt on every surface to be looked at again
+    - Another mod can now tell this one that a single spot or a single chunk has changed, rather than asking for every belt on every surface to be looked at again, either by remote call or by raising belt-overflow-changed
     - Added a setting for how far an overflowing item may be carried to find somewhere it fits, which is as far as it takes unless you say otherwise
   Changes:
     - A belt overflows when whatever is at the end of it is not getting on as fast as the belt could carry it, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much
@@ -29,6 +29,8 @@ Version: 2.1.2
     - Fixed a belt handing over to a slower one taking about half of what the slower belt should have been given, rather than only the surplus. Whatever is at the end of a line now gets within a couple of percent of everything it would have had with this mod switched off
     - Fixed a belt feeding a loader making items out of nothing: what came off it went onto the loader and was put back on the belt as well
     - Fixed an overflow that landed on a belt further off than the one it was aimed at being put back on the belt it came from as well, making a second copy of it
+    - Fixed a belt another mod builds without announcing it being left unwatched until the mod next read that part of the map, which was half a minute on a large save. The game itself now reports every belt as it appears, whatever built it
+    - Fixed a loader being built or taken away never being heard at all, by a player as much as by a script, which left a belt beside it thought to be flowing when it had in fact become a side load
   Info:
     - A belt that a circuit may switch off is noticed when its window is closed, when settings are pasted onto it, or when a blueprint is stamped over it. Nothing in the game reports a wire being connected at all, so a belt wired up with none of those happening waits for the mod to read that part of the map again
     - A circuit condition stops the one belt it is wired to, not the run it stands in

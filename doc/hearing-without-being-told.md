@@ -4,17 +4,22 @@ Written 2026-09-12. Everything stated as measured here came out of `test/probe/r
 against Factorio 2.1.17; the transcript it produced is `test/probe/transcript-2.1.17.txt`.
 Run it again against a new version and see whether this still holds.
 
-Two of the gaps in `correctness-gaps.md` are the same gap wearing different hats: a script
-that builds or destroys a belt without raising anything. The mod cannot hear it, so it reads
-the whole map in the background instead, a slice a tick, forever. On a real save that costs
-a fixed 64 units of work every tick of the game's life and takes about 28 seconds to come
-round. This is what it would take to hear those changes as they happen and stop paying for
-the reading.
+Two of the gaps in `correctness-gaps.md` were the same gap wearing different hats: a script
+that builds or destroys a belt without raising anything. The mod could not hear either, so it
+read the whole map in the background instead, a slice a tick, forever. On a real save that
+costs a fixed 64 units of work every tick of the game's life and takes about 28 seconds to
+come round.
 
-The short of it: **creation can be heard exactly, and removal can be heard exactly, and
-neither needs the mod that did it to cooperate.** What is left over -- a circuit condition
-set by script, a belt turned by script, a linked pair joined by script -- has no signal of
-any kind behind it, and is the only thing a background reading is still the cure for.
+**The building half is now heard, and is built.** The mod puts a `created_effect` on every
+belt and loader prototype, which raises a custom event of its own whatever built the belt and
+whether or not that thing raised anything itself. What follows is the evidence for it, what
+was built, and -- at the end -- an honest account of what the background reading is still
+there for, because it is still there.
+
+The short of it: **creation is heard exactly, removal can be heard exactly but is not yet,
+and neither needs the mod that did it to cooperate.** What is left over -- a circuit
+condition set by script, a belt turned by script, a linked pair joined by script -- has no
+signal of any kind behind it, and for those a background reading is the only cure there is.
 
 ## Creation: a trigger on the prototype
 
@@ -29,7 +34,7 @@ local trigger = {
         source_effects = {{
             type = "script",
             effect_id = "belt-overflow-built",
-            custom_event = "belt-overflow-belt-built",
+            custom_event = "belt-overflow-built",  -- the custom-event prototype's name
         }},
     },
 }
@@ -57,14 +62,14 @@ else the player has installed.
 of a `CustomEventPrototype`, which is a data-stage prototype that is nothing but a name:
 
 ```lua
-data:extend({{type = "custom-event", name = "belt-overflow-belt-built"}})
+data:extend({{type = "custom-event", name = "belt-overflow-built"}})
 ```
 
 and the control script subscribes to it by that name, the way it would a custom input, since
 custom events share that namespace:
 
 ```lua
-script.on_event("belt-overflow-belt-built", onBeltBuilt)
+script.on_event("belt-overflow-built", onBeltBuilt)
 ```
 
 Measured, and this is the whole of the difference: of 239 belts built by the probe, 239
@@ -173,7 +178,7 @@ before this is built.
 It pays for itself twice, though: a table of every belt the mod knows about is also something
 it can walk directly, which is a cheaper thing to walk than every chunk of every surface.
 
-## What this would do to the background reading
+## What the background reading costs on a real save
 
 On `_autosave-platform-9s-first-trip-to-solar-system-edge.zip`, eleven surfaces:
 
@@ -183,18 +188,28 @@ the background reading costs 105884 units a cycle at 64 a tick,
 so one cycle is 1654 ticks, about 27.6 seconds
 ```
 
-Of the things the reading is there to catch, creation and removal would both be heard within
-a tick instead of within 28 seconds, and would be heard on maps where the cycle runs to
-minutes just as quickly.
+Creation is now heard within a tick of it happening rather than within 28 seconds, and just
+as quickly on maps where the cycle runs to minutes. Removal would be, if the other half were
+built. What the reading itself costs has not changed: it is the same 64 units a tick, and the
+last section of this document says why that should stay so for now.
 
 Looking for this turned up a third thing the events never catch: **loaders**. A loader does
 appear in the feeding belt's `belt_neighbours.outputs`, measured, and `output_refuses` treats
 it as something that refuses, so a loader built in front of a belt makes that belt a dead
 end -- but `onModifyEntity` acts only on the four belt types, so no build event for a loader
-reaches anything and only the background reading puts it right. That is now its own entry in
-`correctness-gaps.md`, and it does not need any of this to fix: widening that filter closes
-it. Worth knowing here only because a `created_effect` on the loader prototypes closes it
-too, for free, on the way past.
+reached anything and only the background reading put it right.
+
+Being precise about what that changes took a wrong turn first. A loader can only be built
+where there was nothing standing, so a belt that gains a loader in front of it was *already*
+a dead end and nothing about it changes. What a loader really changes is the answer for
+whatever else feeds the belt the loader feeds: one feeder is a corner, which flows, and a
+second makes both of them side loads, which stick. That is the case `test/ft/created.lua`
+builds, and it establishes the premise with a full re-read of the map before testing the
+event path, so a fixture mistake cannot pass for a fix.
+
+Both halves are now closed: the filter lets loaders through, which is the cheap half and
+catches a player building one, and the `created_effect` on the loader prototypes catches a
+script doing it silently.
 
 ## What is heard by nothing at all
 
@@ -213,15 +228,14 @@ everything and become the thing that catches only these, which changes how often
 come round: a belt built or removed silently matters within a tick, and a belt quietly wired
 to a circuit is a much rarer event that a slower cycle can afford.
 
-## Asking, for the three that are heard by nothing
+## Asking, for the ones that are heard by nothing
 
 The custom event above is a channel the *engine* fills in, and it only ever carries what the
 engine knows. For a circuit condition set by script there is nothing to carry, so the only
 route left is the mod that did it telling us, and there are two shapes for that.
 
-The mod already has the first: `remote.call("belt-overflow", "refreshPosition", position,
-surface)` and `refreshChunk`, which the README documents. That is a complete answer for a mod
-that is willing to say so.
+The mod already had the first: `remote.call("belt-overflow", "refreshPosition", position,
+surface)` and `refreshChunk`. That is a complete answer for a mod that is willing to say so.
 
 The second is a custom event again, but the other way round -- one the other mod raises and
 we listen to. A `custom-event` prototype serves here as well as it does above, and better
@@ -229,7 +243,10 @@ than `script.generate_event_name()` does: a generated id exists only once the ga
 running, so a mod that wants to use it has to fetch it from us by remote call first, whereas
 a prototype name is a constant that can be written into their source. It is `on_event` on our
 side and `script.raise_event("belt-overflow-changed", {...})` on theirs, with nothing
-arranged beforehand.
+arranged beforehand. That is built, as `belt-overflow-changed`, taking either a `position` or
+a `chunk`; the README documents it beside the remote calls. One caution belongs with it:
+raising a name no prototype declares is an error -- measured, "Unknown event name" -- so a
+mod that might run without this one has to guard on `script.active_mods`.
 
 That `raise_event` would take a custom-event prototype at all was worth checking, because its
 documentation names a list of raisable events and does not obviously include them. It does:
@@ -246,39 +263,117 @@ the map that a belt was built, which is a side effect on somebody else's state, 
 that wanted only us to know has no way to arrange that. A trigger on our own prototype is
 heard by us alone.
 
-## What would have to be settled before building it
+## What was built
 
-- **The size of the position table in a real save.** Estimated small, not measured. Build a
-  copy of a big save with the table in it and compare.
-- **Space platform construction.** Not measured, because the probe runs vanilla. The mod
-  keeps its `on_space_platform_built_entity` handler either way, so this is a question of
-  whether the trigger is redundant there rather than whether anything is missed.
-- **What a big build costs.** The trigger is one Lua call per belt created, which is the same
-  order as the `on_built_entity` handler the mod already runs, but a thousand-belt blueprint
-  revived by bots in a few ticks is worth timing.
-- **A mod that assigns over `created_effect` in its own `data-final-fixes`.** Appending
-  protects against a mod that appends; nothing protects against one that assigns. Worth a
-  check at the top of `on_init` that the effect is still on the prototypes, and a complaint
-  in the log if it is not.
+1. `prototypes/notification.lua` declares two `custom-event` prototypes:
+   `belt-overflow-built`, which the engine raises, and `belt-overflow-changed`, which other
+   mods raise. `data-final-fixes.lua` appends a `script` effect naming the first to the
+   `created_effect` of every `transport-belt`, `underground-belt`, `linked-belt`, `splitter`,
+   `loader` and `loader-1x1` prototype.
+2. `onBeltCreated` writes the entity into `storage.pending_builds`, keyed by unit number, and
+   does nothing else. It is running inside somebody's `create_entity` and the belt is not
+   joined up yet. Being a channel of our own, it needs no check that the effect was ours.
+3. `drain_new_belts` runs at the top of `on_tick`, before anything is read, and puts each
+   belt through `check_and_update_neighborhood` -- the same call the build events already
+   make. It is bounded at 256 belts a tick and whatever is left over waits, so a mod cloning
+   a factory cannot turn into a spike.
+4. The queue lives in `storage` rather than in a local, because a save can be written between
+   the tick the belt appears in and the tick it is looked at. A `LuaEntity` survives that, and
+   the drain checks `valid` for the belt that was built and taken away in between.
+5. `onModifyEntity` now lets loaders through as well as belts, and
+   `check_and_update_neighborhood` judges the entity itself only if it is a belt. A loader is
+   worth hearing about because a belt handing over to one is a dead end; a loader is not worth
+   judging, because `LANES` has no entry for one and it would be watched forever as a
+   two-lane dead end.
+6. The existing build and mine handlers are untouched. A belt built with `raise_built = true`
+   therefore arrives twice -- once through the event, once through the queue a tick later --
+   and is looked at twice. That is deliberate: the second look is what catches a mod that
+   configures a belt after building it, which the probe caught one doing. It costs one extra
+   neighborhood check per belt built, bounded by the drain budget.
+7. `complain_if_deaf` reads `created_effect` back off the prototypes at startup and writes a
+   line to the log naming any belt or loader prototype that no longer carries ours. Appending
+   protects against a mod that appends; nothing protects against one that assigns over the
+   whole field, and the failure is otherwise completely silent.
 
-## What it would look like
+`test/ft/created.lua` covers it, counted in ticks. Every test in it was checked by disabling
+the handler and confirming that it fails -- which matters more than it sounds, because the
+test arena is small enough that the background reading comes round within a couple of hundred
+ticks. Any test generous enough to wait that long passes with the whole feature ripped out.
+The end-to-end tests in `lifecycle.lua` are in exactly that position and are no proof of
+anything here; one or two ticks is a window only the trigger can meet.
 
-1. `data` declares one `custom-event` prototype, `belt-overflow-belt-built`, and
-   `data-final-fixes` appends one `script` effect naming it to the `created_effect` of every
-   belt-like and loader prototype.
-2. `script.on_event("belt-overflow-belt-built", ...)` writes the entity into a queue and does
-   nothing else, because it is running inside `create_entity` and the belt is not joined up
-   yet. Being a channel of our own, it needs no check that the effect was ours.
-3. The top of `on_tick` drains the queue through `check_and_update_neighborhood`, which is
-   what the build events already call, and registers each belt with
-   `register_on_object_destroyed`, remembering its packed position.
-4. `on_object_destroyed` looks the number up, and if it is a belt we knew about, re-reads the
-   neighborhood of where it stood.
-5. The existing build and mine handlers stay as they are. They arrive at the same queue, and
-   a belt that turns up twice in one tick is looked at once.
-6. The background reading stays, for circuits and script rotations and linked pairs, and its
-   cycle gets very much longer. The six tests in `lifecycle.lua` that wait for the reading
-   become tests that expect an answer in a tick, which is the acceptance test for all of the
-   above.
-7. A second `custom-event` prototype, raised by anyone who cares to, for those three. The
-   README gains its name beside the remote calls it already documents.
+## What the background reading is still for
+
+It is still there, and it should stay. Four things can still put the registry out of date, in
+rough order of how likely they are to happen on somebody's map.
+
+### A belt destroyed without `raise_destroy`
+
+**The one that matters.** Mods call `destroy()` far more often than they turn belts by script,
+and the effect is the worse direction: the belt behind goes on believing it has somewhere to
+go, so it backs up in silence and sheds nothing. Everything else about removal is heard --
+a player mining, a robot mining, a platform mining, a belt dying -- so this is specifically
+the silent script case.
+
+`register_on_object_destroyed` closes it, and is measured working: silent `destroy()`, fast
+replace, mining and a surface deleted underneath all reported, same tick or the next, with
+`useful_id` equal to the `unit_number`. It was not built, for one reason. The event carries a
+number and nothing else, and the entity is invalid by the time it arrives, so there is no way
+to ask where it stood -- and re-reading the belts around where it stood is the entire point.
+Closing it means remembering the position of every belt the mod knows about, which is 66,981
+entries on the Space Age save in `test/probe/census.sh`. Packed as one integer per belt that
+is a number-to-number table of that size in every save.
+
+That cost is an estimate and not a measurement, which is the honest reason it is not built
+yet. It would pay for itself twice if it were: a table of every belt is also a cheaper thing
+for the background reading to walk than 38,903 chunks and 66,981 `find_entities_filtered`
+hits.
+
+### A belt put under circuit control by script
+
+No signal exists, at any cadence, for a wire being connected or a control behaviour changing.
+Of every event the game has, none mentions wires or circuits, and the probe confirms that
+setting `circuit_enable_disable` is heard by nothing. Three human paths to it are heard -- the
+window being closed, settings pasted, a blueprint stamped over the belt -- and a script
+arriving at it any other way is not.
+
+### A belt turned by script, or a linked pair joined
+
+`entity.direction = ...` and `connect_linked_belts` are both silent, measured. A player
+rotating or flipping a belt is heard. Nothing reaches these but the reading, or a mod saying
+so.
+
+### A mod that assigns over the `created_effect`
+
+If another mod replaces the field rather than appending to it, creation stops being heard for
+those prototypes and the reading is the only thing left. `complain_if_deaf` makes it visible
+in the log rather than silent, which is as far as this mod can go on its own.
+
+### So the cadence should not change yet
+
+The tempting conclusion from all this is to slow the background reading down, since three of
+the four residuals are rare. That would be the wrong move while the destroy gap is open,
+because the destroy gap is the common one and the reading is the only thing covering it.
+**Close the removal half first, then lengthen the cycle.** Doing it in the other order trades
+a cost nobody notices for a wrong answer somebody does.
+
+Two things also worth writing down about what is *not* a failure mode:
+
+- A belt that was already standing when the mod was added, or when the mod set changed, is
+  found by `refreshData`, which walks everything outright. That is a different mechanism from
+  the rolling reading and is unaffected by any of this.
+- A mod that builds belts in its own `on_init` is heard. Every mod's control script is loaded,
+  and so every handler registered, before any `on_init` runs; and this mod's own `on_init`
+  reads the whole map regardless.
+
+## What is still unmeasured
+
+- **The size of a position table in a real save**, which is what the removal half turns on.
+  Build a copy of a big save with the table in it and compare file sizes.
+- **What a very large build costs.** The trigger is one Lua call per belt created, the same
+  order as the `on_built_entity` handler the mod already runs, and the drain is bounded -- but
+  a thousand-belt blueprint revived by bots in a few ticks has not been timed.
+- **A belt built by a space platform.** The probe runs vanilla, so this path was never
+  exercised directly. It matters little: the mod keeps its `on_space_platform_built_entity`
+  handler, so a platform-built belt is heard whether the trigger fires there or not, and the
+  Space Age suite passes.

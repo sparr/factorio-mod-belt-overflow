@@ -21,9 +21,11 @@ there are. So every gap below that the events cannot close is a delay rather tha
 permanent wrong answer.
 
 The whole map is also read outright when the mod is added to a save and when the mod set or
-a mod version changes, and a mod that does something the events do not describe — builds a
-belt silently, or wires one to a circuit — can put this mod straight at once rather than
+a mod version changes, and a mod that does something the events do not describe — wires a
+belt to a circuit, or turns one by script — can put this mod straight at once rather than
 waiting out the minute, by naming the spot or the chunk it changed. The README says how.
+Building a belt silently is no longer on that list: the engine reports that of its own
+accord, through a `created_effect` on the belt prototypes, and no cooperation is wanted.
 
 ## Delays, by design
 
@@ -74,39 +76,27 @@ is kept, so the reading that does happen acts on the whole stretch.
 
 ## The registry not hearing
 
-### A script that builds or destroys without saying so
+### A script that destroys a belt without saying so
 
-**Trigger:** another mod calling `create_entity` or `destroy` without `raise_built` or
-`raise_destroy`.
+**Trigger:** another mod calling `destroy` without `raise_destroy`.
 
-**Effect:** a belt built this way is not watched, so it does not overflow. A belt destroyed
-this way leaves the belt behind it believing it still has somewhere to go.
+**Effect:** the belt behind it goes on believing it still has somewhere to go, so it backs up
+in silence and nothing is shed.
 
 **Duration:** until something else changes nearby, or the background reading of the map
-reaches that chunk, whichever comes first. Six tests in `lifecycle.lua` cover both
-directions and wait for the reading rather than for an event.
+reaches that chunk, whichever comes first. Three tests in `lifecycle.lua` cover it and wait
+for the reading rather than for an event.
 
-### A loader built or taken away
+**Only destruction.** A belt *built* without a word is heard now, within a tick, by the
+`created_effect` the mod puts on the belt prototypes. That trigger belongs to the prototype
+rather than to whoever calls `create_entity`, so the engine fires it whatever built the belt
+and whatever that thing chose to raise. `test/ft/created.lua` counts that in ticks.
 
-**Trigger:** anybody at all putting a loader down in front of a belt, or taking one away.
-Not just a script: a player building one is not heard either.
-
-**Effect:** a belt handing over to a loader is a dead end, because a loader takes items only
-as fast as whatever it feeds will have them. The belt behind a new loader should be watched
-from the moment the loader is built, and is not.
-
-**Why it is not heard:** `onModifyEntity` acts only on the four belt types, so an event
-naming a loader is dropped on the floor. Every other thing that changes a belt's answer is
-itself a belt, which is what made that filter look complete. Measured on 2.1.17 in
-`test/probe`: a loader does appear in the feeding belt's `belt_neighbours.outputs`, as
-`output_refuses` assumes, so the belt's answer really does change.
-
-**Duration:** until something that *is* a belt changes nearby, or the background reading of
-the map reaches that chunk.
-
-**Would close it:** widening the filter to the loader types. Taking a loader away is the
-rarer half and mostly harmless, since a belt pointing at where a loader was is pointing at
-nothing and is a dead end either way.
+**Would close it:** `register_on_object_destroyed`, which is the destruction half of the same
+idea and equally impossible to refuse. Its price is that the event carries a number and no
+position -- the entity is gone by the time it arrives -- so the mod would have to remember
+where every belt it knows about stands, which on a real Space Age save is some sixty-seven
+thousand entries. `doc/hearing-without-being-told.md` sets out what that would cost.
 
 ### A belt becoming controlled by a circuit
 

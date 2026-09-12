@@ -174,6 +174,34 @@ script.on_event(defines.events.on_tick, function(event)
     return
   end
 
+  if not storage.looked then
+    storage.looked = true
+    -- What the belts around the spot look like at the moment of the cut, so that a slice
+    -- which audits clean can be told from a state that was never there to capture.
+    local surface = game.surfaces[where.surface]
+    for _, belt in pairs(surface and surface.find_entities_filtered{
+        position = { where.x, where.y }, radius = 8,
+        type = { "transport-belt", "underground-belt", "splitter" } } or {}) do
+      local lanes, total = {}, 0
+      local n = belt.type == "splitter" and 8 or belt.type == "underground-belt" and 4 or 2
+      for line = 1, n do
+        local c = belt.get_transport_line(line).get_item_count()
+        total = total + c
+        lanes[#lanes + 1] = ("%d:%d"):format(line, c)
+      end
+      local outs = #((belt.belt_neighbours or {}).outputs or {})
+      local known = remote.interfaces["belt-overflow"]
+        and remote.interfaces["belt-overflow"].watching
+        and remote.call("belt-overflow", "watching", belt.unit_number)
+      if total > 0 or outs == 0 then
+        say(("slice: at cut, %s %.1f,%.1f [%s] outputs=%d watched=%s"):format(
+          belt.name, belt.position.x, belt.position.y, table.concat(lanes, " "), outs,
+          tostring(known)))
+      end
+    end
+    return
+  end
+
   if not storage.saved then
     storage.saved = true
     -- Saving at all wants a game that is being hosted. A --benchmark run writes nothing

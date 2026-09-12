@@ -19,15 +19,18 @@ any kind behind it, and is the only thing a background reading is still the cure
 ## Creation: a trigger on the prototype
 
 `EntityPrototype::created_effect` is a `Trigger` the engine fires when the entity comes into
-being. Put a `script` effect in it and the game raises `on_script_trigger_effect`, naming an
-`effect_id` of our choosing and the entity it happened to. In `data-final-fixes`:
+being. Put a `script` effect in it and the game tells us. In `data-final-fixes`:
 
 ```lua
 local trigger = {
     type = "direct",
     action_delivery = {
         type = "instant",
-        source_effects = {{type = "script", effect_id = "belt-overflow-built"}},
+        source_effects = {{
+            type = "script",
+            effect_id = "belt-overflow-built",
+            custom_event = "belt-overflow-belt-built",
+        }},
     },
 }
 ```
@@ -38,10 +41,51 @@ mods have added, which is why it belongs in `data-final-fixes` rather than `data
 prototype may already have a `created_effect`, and it is either one trigger or a list of
 them, so it has to be appended to and not assigned over.
 
-`effect_id` is the whole of the namespacing. **There is no `effect_id` anywhere in `base`,
-`space-age`, `quality` or `core`**, so in a vanilla game the channel carries nothing but
-what we put on it, and a handler that returns at once on an id it does not recognize costs
-nothing.
+### Which of the two channels it arrives on
+
+A `script` effect has a choice of where to send the news, and the choice is worth making
+deliberately.
+
+**Left alone, it raises `on_script_trigger_effect`**, naming the `effect_id` we chose. That
+event is shared by the whole game and **takes no event filter**, so every mod listening on it
+is called for every other mod's effects and sorts them out by string. Today that costs
+nothing: there is no `effect_id` anywhere in `base`, `space-age`, `quality` or `core`, so in
+a vanilla game the channel carries only what we put on it. It is not a promise about what
+else the player has installed.
+
+**Naming a `custom_event` sends it somewhere private instead.** `custom_event` takes the name
+of a `CustomEventPrototype`, which is a data-stage prototype that is nothing but a name:
+
+```lua
+data:extend({{type = "custom-event", name = "belt-overflow-belt-built"}})
+```
+
+and the control script subscribes to it by that name, the way it would a custom input, since
+custom events share that namespace:
+
+```lua
+script.on_event("belt-overflow-belt-built", onBeltBuilt)
+```
+
+Measured, and this is the whole of the difference: of 239 belts built by the probe, 239
+arrived on the custom event and **none of them also arrived on `on_script_trigger_effect`**.
+The documentation's "instead of" is exact. The payload is the same either way -- the same
+`source_entity`, `target_entity`, `surface_index` and `tick` -- and `effect_id` is still
+carried, so one custom event can still tell a loader from a belt by the id inside it without
+a second prototype.
+
+Two reasons to prefer the custom event. It is a channel nobody else is on, so no foreign
+traffic reaches our handler and ours reaches nobody: at any scale of mod set, the handler is
+called once per belt built and never otherwise. And it is publishable. A second mod in the
+probe, `bo-listener`, which shares no code with the probe and holds nothing but the string,
+subscribed and heard every belt -- **no remote call to fetch an id, and no handshake of any
+kind**. A custom event generated at runtime with `script.generate_event_name()` cannot do
+that, because its number exists only once the game is running and has to be fetched from us
+first.
+
+What is *not* stable is the number. `script.get_event_id` returned 238 for it against 176 for
+`on_script_trigger_effect`, and that number is handed out after the built-in ones according
+to what else is installed. Subscribe by name; never store the number.
 
 ### What sets it off
 
@@ -169,24 +213,33 @@ everything and become the thing that catches only these, which changes how often
 come round: a belt built or removed silently matters within a tick, and a belt quietly wired
 to a circuit is a much rarer event that a slower cycle can afford.
 
-## Where a custom event comes in
+## Asking, for the three that are heard by nothing
 
-For those three, the only route is the mod that did it telling us, and there are two shapes
-for that.
+The custom event above is a channel the *engine* fills in, and it only ever carries what the
+engine knows. For a circuit condition set by script there is nothing to carry, so the only
+route left is the mod that did it telling us, and there are two shapes for that.
 
 The mod already has the first: `remote.call("belt-overflow", "refreshPosition", position,
-surface)` and `refreshChunk`, which the README documents. That is a complete answer for a
-mod that is willing to say so.
+surface)` and `refreshChunk`, which the README documents. That is a complete answer for a mod
+that is willing to say so.
 
-The second is `script.generate_event_name()`, an id handed out through the same remote
-interface, which another mod raises with `script.raise_event(id, {...})`. It is worth having
-mostly because it is the convention other mods already follow, and because an event can be
-listened to by more than one mod where a remote call goes to exactly one. It does not reach
-anything the remote interface does not.
+The second is a custom event again, but the other way round -- one the other mod raises and
+we listen to. A `custom-event` prototype serves here as well as it does above, and better
+than `script.generate_event_name()` does: a generated id exists only once the game is
+running, so a mod that wants to use it has to fetch it from us by remote call first, whereas
+a prototype name is a constant that can be written into their source. It is `on_event` on our
+side and `script.raise_event("belt-overflow-changed", {...})` on theirs, with nothing
+arranged beforehand.
 
-What neither shape solves is that both need the other mod to cooperate, which is exactly what
-`created_effect` does not. That asymmetry is the point of this whole document: creation and
-removal can be taken from the engine, and the rest has to be asked for.
+That `raise_event` would take a custom-event prototype at all was worth checking, because its
+documentation names a list of raisable events and does not obviously include them. It does:
+measured, `bo-listener` raised one of the probe's custom events by name and the probe
+received it with the table it was given intact.
+
+That is the argument for having both: the same mechanism, pointed in two directions.
+Neither, though, changes the fact that this half needs the other mod to cooperate, which is
+exactly what `created_effect` does not. That asymmetry is the point of the whole document:
+creation and removal can be taken from the engine, and the rest has to be asked for.
 
 Raising `script_raised_built` is not the alternative to any of this. It tells every mod on
 the map that a belt was built, which is a side effect on somebody else's state, and a mod
@@ -210,11 +263,12 @@ heard by us alone.
 
 ## What it would look like
 
-1. `data-final-fixes` appends one `script` effect, id `belt-overflow-built`, to the
-   `created_effect` of every belt-like and loader prototype.
-2. `on_script_trigger_effect` returns at once unless the id is ours. Otherwise it writes the
-   entity into a queue and does nothing else, because it is running inside `create_entity`
-   and the belt is not joined up yet.
+1. `data` declares one `custom-event` prototype, `belt-overflow-belt-built`, and
+   `data-final-fixes` appends one `script` effect naming it to the `created_effect` of every
+   belt-like and loader prototype.
+2. `script.on_event("belt-overflow-belt-built", ...)` writes the entity into a queue and does
+   nothing else, because it is running inside `create_entity` and the belt is not joined up
+   yet. Being a channel of our own, it needs no check that the effect was ours.
 3. The top of `on_tick` drains the queue through `check_and_update_neighborhood`, which is
    what the build events already call, and registers each belt with
    `register_on_object_destroyed`, remembering its packed position.
@@ -226,3 +280,5 @@ heard by us alone.
    cycle gets very much longer. The six tests in `lifecycle.lua` that wait for the reading
    become tests that expect an answer in a tick, which is the acceptance test for all of the
    above.
+7. A second `custom-event` prototype, raised by anyone who cares to, for those three. The
+   README gains its name beside the remote calls it already documents.

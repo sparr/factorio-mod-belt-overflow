@@ -1,0 +1,8 @@
+{
+  "name": "bo-listener",
+  "version": "0.0.1",
+  "title": "Belt Overflow: somebody else's mod, listening in",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base", "bo-probe"]
+}

@@ -7,9 +7,9 @@
 local TYPES = {"transport-belt", "underground-belt", "splitter", "loader", "loader-1x1",
                "linked-belt", "lane-splitter"}
 
-local function trigger(id, slot)
+local function trigger(id, slot, custom_event)
     local t = {type = "direct", action_delivery = {type = "instant"}}
-    t.action_delivery[slot] = {{type = "script", effect_id = id}}
+    t.action_delivery[slot] = {{type = "script", effect_id = id, custom_event = custom_event}}
     return t
 end
 
@@ -17,18 +17,23 @@ local added = 0
 for _, type_name in pairs(TYPES) do
     for name, proto in pairs(data.raw[type_name] or {}) do
         local mine = {trigger("bo-probe-src-" .. name, "source_effects"),
-                      trigger("bo-probe-tgt-" .. name, "target_effects")}
+                      trigger("bo-probe-tgt-" .. name, "target_effects"),
+                      -- The same effect again, but addressed to a channel of our own
+                      -- rather than to the one every mod shares. Which of the two a mod
+                      -- should use is the question test/probe was extended to answer.
+                      trigger("bo-probe-custom-" .. name, "source_effects",
+                          "bo-probe-belt-built")}
         local existing = proto.created_effect
         -- A prototype may already have one, and it is either a single trigger or a list of
         -- them. Appending rather than assigning is what keeps this from silently switching
         -- somebody else's effect off.
         if existing == nil then
             proto.created_effect = mine
-        elseif existing.type then
-            proto.created_effect = {existing, mine[1], mine[2]}
         else
-            existing[#existing + 1] = mine[1]
-            existing[#existing + 1] = mine[2]
+            -- A single trigger becomes the first of a list; a list is added to.
+            local list = existing.type and {existing} or existing
+            for _, t in pairs(mine) do list[#list + 1] = t end
+            proto.created_effect = list
         end
         added = added + 1
     end

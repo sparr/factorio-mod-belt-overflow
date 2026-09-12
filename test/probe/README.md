@@ -25,7 +25,9 @@ it is now -- would change what the mod should do and would be silent otherwise.
 
 ## What it asks
 
-`bo-probe` puts a `created_effect` on every belt-like prototype and then builds belts
+`bo-probe` puts a `created_effect` on every belt-like prototype -- addressed both to the
+shared `on_script_trigger_effect` and to a `custom-event` prototype of its own, so the
+transcript shows what each channel carries -- and then builds belts
 fourteen ways: silently, with events raised, out of a ghost, out of a blueprint, fast
 replaced, cloned one at a time and in bulk, from a player's cursor, and on a surface made
 the same tick. For each one the transcript says whether the trigger fired, what the event
@@ -34,6 +36,11 @@ takes them away again -- destroyed silently, fast replaced, mined, and by deleti
 surface underneath them -- and says what `on_object_destroyed` reported and when. Last it
 does the three things nothing hears at all: turning a belt by script, joining a linked pair,
 and setting a circuit condition.
+
+`bo-listener` is a second mod that shares no code with the probe and holds nothing but the
+custom event's name. It exists to answer the two questions one mod cannot ask by itself:
+whether somebody else can subscribe to a custom event a prototype names, and whether
+`raise_event` will carry a custom-event prototype back the other way.
 
 ## Counting a real save
 

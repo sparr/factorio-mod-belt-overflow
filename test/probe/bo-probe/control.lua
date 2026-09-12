@@ -85,6 +85,29 @@ script.on_event(defines.events.on_script_trigger_effect, function(e)
     }
 end)
 
+-- The same effect, addressed to a channel of our own. Subscribed to by the prototype's
+-- name, the way a custom input is, because custom events share that namespace.
+script.on_event("bo-probe-belt-built", function(e)
+    heard[#heard + 1] = {
+        id = "CUSTOM EVENT",
+        doing = doing,
+        source = e.source_entity,
+        joined = joins(e.source_entity),
+        line = string.format(
+            "CUSTOM name=%s effect_id=%s while=%s surface=%s src=[%s] tgt=[%s] | %s",
+            tostring(e.name), tostring(e.effect_id), tostring(doing),
+            tostring(e.surface_index), ent(e.source_entity), ent(e.target_entity),
+            joins(e.source_entity)),
+    }
+end)
+
+--- What another mod said, if raise_event will carry a custom-event prototype at all.
+local told = {}
+script.on_event("bo-probe-told-by-another-mod", function(e)
+    told[#told + 1] = string.format("name=%s tick=%s from=%s position=%s",
+        tostring(e.name), tostring(e.tick), tostring(e.mod_name), pos(e.position))
+end)
+
 script.on_event(defines.events.on_object_destroyed, function(e)
     gone[#gone + 1] = string.format("DESTROYED reg=%s useful_id=%s type=%s tick=%s",
         tostring(e.registration_number), tostring(e.useful_id), tostring(e.type),
@@ -408,6 +431,28 @@ end)
 step("a belt teleported by script", function()
     say("    teleport returned " .. tostring(w.c.teleport({95.5, 100.5})))
     say("    it is still at " .. pos(w.c.position))
+end)
+
+step("what the two channels are called at runtime", function()
+    say("    the custom event's id is " .. tostring(script.get_event_id("bo-probe-belt-built")))
+    say("    and its name is " .. tostring(script.get_event_name("bo-probe-belt-built")))
+    say("    on_script_trigger_effect is " .. defines.events.on_script_trigger_effect)
+    say("    the number is handed out after the built-in ones and is not to be relied on:")
+    say("    it depends on what else is installed. The name is the stable half, and a name")
+    say("    is all another mod needs -- no remote call to fetch an id, and no handshake")
+end)
+
+step("what another mod told us, the other way round", function()
+    if #told == 0 then
+        say("    nothing arrived on bo-probe-told-by-another-mod")
+        say("    (either raise_event refused the custom-event prototype, or bo-listener")
+        say("     failed to call it -- its own output says which)")
+    end
+    for _, t in pairs(told) do
+        say("    " .. t)
+        say("    (so a mod can raise a custom-event prototype, knowing only its name, and")
+        say("     that is the shape for telling us what the engine never mentions)")
+    end
 end)
 
 step("nothing at all, to show how quiet the channel is otherwise", function()

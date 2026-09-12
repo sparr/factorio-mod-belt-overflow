@@ -39,12 +39,15 @@ write-data=$data
 check-updates=false
 INI
 
-rm -rf "$data/mods/bo-probe"
-cp -r "$root/test/probe/bo-probe" "$data/mods/bo-probe"
+for mod in bo-probe bo-listener; do
+    rm -rf "$data/mods/$mod"
+    cp -r "$root/test/probe/$mod" "$data/mods/$mod"
+done
 cat > "$data/mods/mod-list.json" <<'JSON'
 {"mods":[
 {"name":"base","enabled":true},
-{"name":"bo-probe","enabled":true}
+{"name":"bo-probe","enabled":true},
+{"name":"bo-listener","enabled":true}
 ]}
 JSON
 
@@ -52,7 +55,7 @@ JSON
 # somebody cares about. The same reasoning as test/audit/run.sh, and the same warning: do
 # not switch it to --start-server, because a hosted game writes the map back over the file
 # it loaded.
-rm -f "$data/script-output/bo-probe.txt"
+rm -f "$data/script-output/bo-probe.txt" "$data/script-output/bo-listener.txt"
 nice -n 19 "$factorio" --benchmark "$save" --benchmark-ticks 400 \
     --mod-directory "$data/mods" -c "$data/config.ini" > "$data/run.log" 2>&1 || true
 
@@ -63,6 +66,11 @@ if [[ ! -s "$data/script-output/bo-probe.txt" ]]; then
 fi
 
 cat "$data/script-output/bo-probe.txt"
+if [[ -s "$data/script-output/bo-listener.txt" ]]; then
+    echo
+    echo "--- and what a second mod, which knows only the event's name, heard ---"
+    cat "$data/script-output/bo-listener.txt"
+fi
 grep -q "PROBE COMPLETE" "$data/script-output/bo-probe.txt" || {
     echo "the run ended before the last step" >&2
     exit 1

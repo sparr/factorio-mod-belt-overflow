@@ -15,9 +15,15 @@
 local ok_where, where = pcall(require, "where")
 if not ok_where or type(where) ~= "table" then return end
 
---- How many chunks to throw away in a tick. Deleting a hundred thousand of them in one go
---- makes the game sit for long enough that it looks hung.
-local PER_TICK = 3000
+--- How many chunks to throw away in a tick. All of them, which makes the game sit still for
+--- a minute or so and look hung, and is worth it.
+---
+--- Spreading the work over ticks means the game runs for that many ticks, and the mod under
+--- test runs with it -- and a belt stuck in the state a slice is being cut to capture is
+--- exactly the sort of thing it may sort out in the seventy-odd ticks that took. The first
+--- slice cut that way came out with nothing wrong in it. Game time is what has to be kept
+--- short here, not wall clock.
+local PER_TICK = 1000000
 
 local function say(line)
   log(line)

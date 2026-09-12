@@ -135,11 +135,11 @@ describe("a belt handing over faster than the far end can take it", function()
           .. "not a control"):format(control, carries))
 
       -- The mod and the slow belt are competing for the same item, and the mod must lose
-      -- that competition every time the slow belt is able to win it. Nine tenths rather
-      -- than all of it: the taking is held down by the items at the front of the lane
-      -- sitting one length apart, and the queue takes a moment to thin after each one comes
-      -- off, so it overshoots a little before it settles.
-      assert.is_true(rate > control * 0.9,
+      -- that competition every time the slow belt is able to win it. It does: the item at
+      -- the front is left alone and the one behind it is taken, so the end of the line is
+      -- never kept waiting for its next one to slide up. Measured at 0.249 against 0.253,
+      -- with the margin here left wide enough not to argue about the last percent.
+      assert.is_true(rate > control * 0.95,
         ("the far end took %.3f items a tick against %.3f on the run the mod was kept off; "
           .. "the mod is taking more of what should have got through than it used to")
           :format(rate, control))

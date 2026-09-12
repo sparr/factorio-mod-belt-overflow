@@ -553,18 +553,30 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       local next_front = front
       if held_up then
         busy = true
-        next_front = detailed[2]
-        -- The whole of the front stack comes off, not one item out of it. A belt
-        -- with stacking researched carries several items in one stack, and it is the
-        -- stack that is riding the belt; dropping it whole also leaves fewer things
-        -- lying about for the game to keep track of. Quality travels with it, or an
-        -- overflowing belt of good plates would quietly turn them into ordinary ones.
-        -- taken on trust there is no detailed reading to get it from, and indexing
-        -- the line for its front stack is cheaper than asking for all of them
-        local first = front and front.stack or tl[1]
-        item_name = first.name
-        itemstack = { name = item_name, count = first.count,
-          quality = first.quality and first.quality.name or nil }
+        -- Taken from behind the front, not from the front itself.
+        --
+        -- The item at the front is the one whatever is at the end of the line is about
+        -- to be handed, and taking it costs that end more than the one item: the next
+        -- one along has a whole length to slide up before it can be handed over, and it
+        -- slides at this belt's speed while the end waits at its own. Taking the one
+        -- behind instead leaves the front where it is, so the end is never kept waiting,
+        -- and the room that opens up is where the room should be -- behind, for the line
+        -- that is pressing on this lane. It is worth nine tenths against nineteen
+        -- twentieths of what the end would have taken with this mod switched off.
+        --
+        -- A lane with only one thing on it has no behind, and that one thing is going
+        -- nowhere, so it goes.
+        local index = second and 2 or 1
+        next_front = second and front or detailed[2]
+        -- The whole stack comes off, not one item out of it. A belt with stacking
+        -- researched carries several items in one stack, and it is the stack that is
+        -- riding the belt; dropping it whole also leaves fewer things lying about for
+        -- the game to keep track of. Quality travels with it, or an overflowing belt of
+        -- good plates would quietly turn them into ordinary ones.
+        local taking = tl[index]
+        item_name = taking.name
+        itemstack = { name = item_name, count = taking.count,
+          quality = taking.quality and taking.quality.name or nil }
         do
           -- debug("overflow "..e.type.." "..line.." "..tl.get_item_count())
           -- overflow!
@@ -602,12 +614,15 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
             -- named rather than left to its default because it is the whole point:
             -- an overflow landing on the belt beside it is the havoc this mod is
             -- for, not an accident to be tidied away.
-            -- Taken off the belt first, and put back if nothing will have it.
-            -- The other way round -- place it, then take it off -- can hand out an
-            -- item the belt never gave up, if the taking fails after the placing
-            -- succeeded, and an overflowing belt that quietly mints items is worse
-            -- than one that quietly eats them.
-            local taken = tl.remove_item(itemstack)
+            -- Taken off the belt first, and by where it sits rather than by what it
+            -- is: remove_item is given a name and a count and takes the first one it
+            -- finds, which is the front one, and the front one is the one being left
+            -- alone. Clearing the slot takes that slot and leaves the rest where they
+            -- are. Off first and placed after, because placing first and then failing
+            -- to take would hand out an item the belt never gave up, and a mod that
+            -- quietly mints items is worse than one that quietly eats them.
+            local taken = itemstack.count
+            taking.clear()
             if taken > 0 then
               itemstack.count = taken
               local placed = false

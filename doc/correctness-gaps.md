@@ -184,27 +184,31 @@ taken before the spill and so is paid on every one of them.
 **Trigger:** a belt that is a dead end because what it hands over to is *slower*, rather than
 because it takes nothing.
 
-**Effect:** the far end gets about nine tenths of what it would get with the mod switched
-off, rather than all of it. Measured on the `mixed.lua` fixture -- four express belts into
-six yellow ones into a loader and a chest -- 0.231 items a tick against 0.253 on an
-identical run the mod is kept away from.
+**Effect:** the far end gets about 98 per cent of what it would get with the mod switched
+off. Measured on the `mixed.lua` fixture -- four express belts into six yellow ones into a
+loader and a chest -- 0.249 items a tick against 0.253 on an identical run the mod is kept
+away from.
 
-**Why:** what holds the taking down to the surplus is the items at the front of the lane
-sitting one length apart, which says the line behind is still pressing on it. Taking one off
-makes room for exactly one more. But the queue takes a moment to thin after each one comes
-off, and the front two stay a length apart while it does, so the taking overshoots a little
-before it settles.
+**Why:** the taking is held down by the two items at the front of the lane sitting one
+length apart, which says the line behind is still pressing on it, so taking one off makes
+room for exactly one more. The queue takes a moment to thin after each one, and the front two
+stay a length apart while it does, so it overshoots very slightly before it settles.
 
 **Duration:** none; it is a steady state rather than a delay.
 
 **It used to be half.** The reading asked only where the front item sat, against how far
-*this* belt could have carried it, and a belt handing over to a slower one creeps along at
-around a fifth of a tile from the end while that sum allows a quarter -- so it read as held
-up on every reading and took what the slow belt was about to be given. The far end got 0.124
-against the same 0.253. That hid for a long time because the same fixture was duplicating
-items at the loader by about as much as this was losing, and the test compared against a
-figure worked out from belt speeds, which counterfeit items satisfy. It now compares against
-a second copy of its own fixture that the mod is kept away from.
+*this* belt could have carried it, and a belt handing over to a slower one creeps at around a
+fifth of a tile from the end while that sum allows a quarter -- so it read as held up on
+every reading and took what the slow belt was about to be given. The far end got 0.124
+against the same 0.253. Judging the lane by how fast it creeps took that to 0.231, and
+leaving the front item alone and taking the one behind it took it to 0.249: the front item is
+the one the far end is about to be handed, and taking it costs that end the whole length the
+next one has to slide up before it can be handed over.
+
+That hid for a long time because the same fixture was duplicating items at the loader by
+about as much as this was losing, and the test compared against a figure worked out from belt
+speeds, which counterfeit items satisfy. It now compares against a second copy of its own
+fixture that the mod is kept away from.
 
 ### An item id reused
 

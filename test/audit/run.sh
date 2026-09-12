@@ -79,8 +79,11 @@ rm -rf "$data/mods/belt-overflow"
 mkdir -p "$data/mods/belt-overflow"
 tar -c --exclude=test --exclude=node_modules --exclude=.git --exclude='*.zip' \
     -C "$root" . | tar -x -C "$data/mods/belt-overflow"
-rm -rf "$data/mods/bo-audit"
+rm -rf "$data/mods/bo-audit" "$data/mods/bo-slice"
 cp -r "$root/test/audit/bo-audit" "$data/mods/bo-audit"
+cp -r "$root/test/audit/bo-slice" "$data/mods/bo-slice"
+rm -f "$data/mods/bo-slice/where.lua"
+echo "return true" > "$data/mods/bo-audit/audit-now.lua"
 
 # BO_AUDIT_STOP_EARLY=1 stops at the first round that finds a miss. A good build finds
 # nothing in the first round, so while bisecting this turns three rounds into one. The mod
@@ -101,7 +104,8 @@ cat > "$data/mods/mod-list.json" <<JSON
 {"name":"recycler","enabled":$(on)},
 {"name":"space-age","enabled":$(on)},
 {"name":"belt-overflow","enabled":true},
-{"name":"bo-audit","enabled":true}
+{"name":"bo-audit","enabled":true},
+{"name":"bo-slice","enabled":true}
 ]}
 JSON
 

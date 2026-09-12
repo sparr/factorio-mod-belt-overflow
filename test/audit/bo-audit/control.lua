@@ -35,6 +35,11 @@ local SETTLE = 600
 --- lands on a belt rides away, and the less time it has the nearer it still is.
 local WINDOW = 120
 
+--- Absent when this mod is only here to make up the numbers, so that cutting a slice and
+--- auditing it are the same set of mods. See bo-slice for why that matters.
+local ok_now = pcall(require, "audit-now")
+if not ok_now then return end
+
 --- Written next to this file by run.sh, and absent unless it was asked for. True means
 --- stop at the first round that finds a miss rather than working through all three.
 local ok_stop, stop_at_first = pcall(require, "stop-early")

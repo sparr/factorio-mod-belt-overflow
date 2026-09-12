@@ -7,8 +7,13 @@
 --- waiting on anything being fed to it -- and the mod's own notes about them survive in the
 --- save with everything else, which is the point: the state being chased comes with it.
 ---
---- Written next to this file by slice.sh.
-local where = require("where")
+--- Written next to this file by slice.sh, and absent when this mod is only here to make
+--- up the numbers. Both runners carry both mods so that the set of mods does not change
+--- between cutting a slice and auditing it: it changing is a configuration change, and this
+--- mod answers one of those by reading the whole map again from scratch, which throws away
+--- every note it had made about the belts the slice was cut to preserve.
+local ok_where, where = pcall(require, "where")
+if not ok_where or type(where) ~= "table" then return end
 
 --- How many chunks to throw away in a tick. Deleting a hundred thousand of them in one go
 --- makes the game sit for long enough that it looks hung.
@@ -40,9 +45,21 @@ local function plan()
   return doomed
 end
 
+-- A hosted game with nobody on it pauses itself, and a paused game never ticks, so this
+-- mod never runs and the whole thing sits there looking busy. auto_pause in the server
+-- settings is meant to cover it and did not on one run, so this says so again from inside.
+-- Both of these fire when the mod set changes, which cutting a slice always does.
+local function unpause() game.tick_paused = false end
+script.on_init(unpause)
+script.on_configuration_changed(unpause)
+
 script.on_event(defines.events.on_tick, function(event)
   if storage.doomed == nil then
     if event.tick < 2 then return end
+    -- said before any of the work, so that a run which is not ticking can be told from one
+    -- that is merely slow
+    say(("slice: ticking, about to look at every chunk on %d surfaces"):format(
+      table_size(game.surfaces)))
     storage.doomed = plan()
     storage.at = 1
     return

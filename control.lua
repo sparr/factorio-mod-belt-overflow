@@ -810,10 +810,18 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
   return found
 end
 
---- How long the whole watch list may take to get through. Every belt being watched is
---- looked at at least this often, which makes it also the longest a jam can go unnoticed
---- on a map with more belts on it than can be read in a tick.
-local SWEEP_CYCLE = 60
+--- How long the whole watch list may take to get through.
+---
+--- A quarter of a second rather than a whole one, because the two waits add up. A belt that
+--- has had nothing to say is left longer between readings, up to QUIET_CAP, and the rolling
+--- look then takes its own time to come round to it, so a cycle as long as that cap means a
+--- jam can go unnoticed for both together. A megabase audit put a number on it: at a cycle
+--- of sixty ticks, 26 full dead ends sat there untouched through the audit's whole window
+--- where the version before any of this had 3. At fifteen it is 4. The cost is in readings
+--- rather than in glances, and a belt is not read again until its own beat comes round
+--- however often it is looked at, so coming round four times as often costs very little
+--- more.
+local SWEEP_CYCLE = 15
 
 --- The fewest belts the rolling look gets through in a tick, so that a small map is walked
 --- every tick rather than being dribbled through a slice at a time for no saving.

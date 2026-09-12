@@ -47,9 +47,17 @@ time, and the whole watch list is walked within a second.
 
 **Effect:** up to a second between a belt jamming and the first stack coming off it.
 
-**Duration:** bounded at 60 ticks. Nothing beyond that: the reading that finds it puts it
-back on the short list, where it is read on its own beat and sheds at the rate the line
-behind it delivers, so the delay is in noticing and never in the rate.
+**Duration:** bounded at the two waits added together -- up to a second of having been left
+alone for being quiet, and up to a quarter second for the rolling look to come round --
+so about 75 ticks. Nothing beyond that: the reading that finds it puts it back on the short
+list, where it is read on its own beat and sheds at the rate the line behind it delivers, so
+the delay is in noticing and never in the rate.
+
+That the two add up is not obvious and was not noticed when this was built. With the rolling
+look on a one-second cycle, a megabase audit found 26 full dead ends sitting untouched
+through its whole 120-tick window where the version before the rolling look had 3. A quarter
+second brings it to 4. The suite could not have caught it: its world is small enough that the
+whole watch list is walked every tick whatever the cycle is set to.
 
 **Deliberate.** It is what makes the cost of watching a map depend on how often the list may
 be walked rather than on how long the list is.

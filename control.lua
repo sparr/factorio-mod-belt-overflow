@@ -1299,10 +1299,22 @@ local function refreshChunk(chunk, which)
   return true
 end
 
+---Whether this mod takes that belt for a dead end and is watching it.
+---
+---For tools rather than for playing: what a mod wants to know about a belt it is
+---interested in is usually whether this one thinks anything can leave it, and there is no
+---other way to ask. A belt this answers false for is one nothing will ever be taken off.
+---@param unit_number uint
+---@return boolean
+local function watching(unit_number)
+  return storage.terminal_belts ~= nil and storage.terminal_belts[unit_number] ~= nil
+end
+
 remote.add_interface("belt-overflow", {
   refreshData = refreshData,
   refreshPosition = refreshPosition,
   refreshChunk = refreshChunk,
+  watching = watching,
 })
 
 -- bo-tests is never published, so this can never fire on a player's machine -- which

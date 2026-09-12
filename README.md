@@ -27,9 +27,10 @@ This mod works out which belts might overflow when it hears a belt built, rotate
 remote.call("belt-overflow", "refreshPosition", position, surface)  -- one spot
 remote.call("belt-overflow", "refreshChunk", chunk_position, surface)  -- one chunk
 remote.call("belt-overflow", "refreshData")  -- every belt on every surface
+remote.call("belt-overflow", "watching", unit_number)  -- is this belt a dead end to it?
 ```
 
-`surface` is a `LuaSurface`, an index, or a name, and may be omitted for the first surface. The first two return `false` if that surface does not exist. `refreshPosition` looks at the tile and the belts beside it, which covers a belt appearing or disappearing there. `refreshChunk` looks at the chunk and two tiles beyond its edges. `refreshData` walks every chunk of every surface and takes seconds on a large map, so prefer the narrower ones.
+`surface` is a `LuaSurface`, an index, or a name, and may be omitted for the first surface. The first two return `false` if that surface does not exist. `refreshPosition` looks at the tile and the belts beside it, which covers a belt appearing or disappearing there. `refreshChunk` looks at the chunk and two tiles beyond its edges. `refreshData` walks every chunk of every surface and takes seconds on a large map, so prefer the narrower ones. `watching` answers whether this mod takes that belt for a dead end, which is the question behind "will anything ever be taken off it".
 
 Known bugs:
 https://github.com/sparr/factorio-mod-belt-overflow/issues

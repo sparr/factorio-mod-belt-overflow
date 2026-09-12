@@ -184,19 +184,32 @@ local function full_lanes(entity)
   return full, counts
 end
 
----Where the front item on each line is sitting, so the same look a moment later says
----whether anything moved.
+---What each line looked like, so that the same look a moment later says whether anything
+---about it changed.
+---
+---Three things rather than only where the front item sits. The mod takes the item *behind*
+---the front one, deliberately, so that whatever is at the end of the line is never kept
+---waiting for its next one to slide up -- which means a belt being emptied as fast as the
+---mod can empty it has a front item that never budges. Watching only that reported such a
+---belt as standing still, and a belt standing still with nothing spilled beside it is what
+---this counts as a miss, so the mod working read here as the mod failing.
 local function remember_heads(entity, into)
   for line = 1, LINES[entity.type] or 2 do
     local ok, tl = pcall(entity.get_transport_line, line)
     if ok and tl and tl.get_item_count() > 0 then
       local detailed = tl.get_detailed_contents()
-      if detailed[1] then into[entity.unit_number * 8 + line] = detailed[1].position end
+      if detailed[1] then
+        into[entity.unit_number * 8 + line] = {
+          front = detailed[1].position,
+          count = #detailed,
+          behind = detailed[2] and detailed[2].unique_id or 0,
+        }
+      end
     end
   end
 end
 
----Whether any line that had a front item has shifted it.
+---Whether any line that had something on it has changed since.
 local function anything_moved(entity, before)
   for line = 1, LINES[entity.type] or 2 do
     local was = before[entity.unit_number * 8 + line]
@@ -204,7 +217,10 @@ local function anything_moved(entity, before)
       local ok, tl = pcall(entity.get_transport_line, line)
       if ok and tl then
         local detailed = tl.get_detailed_contents()
-        if not detailed[1] or math.abs(detailed[1].position - was) > 0.001 then
+        if not detailed[1]
+            or math.abs(detailed[1].position - was.front) > 0.001
+            or #detailed ~= was.count
+            or (detailed[2] and detailed[2].unique_id or 0) ~= was.behind then
           return true
         end
       end

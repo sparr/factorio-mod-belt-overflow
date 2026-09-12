@@ -134,16 +134,12 @@ describe("a belt handing over faster than the far end can take it", function()
         ("the run the mod was kept off only delivered %.3f of a possible %.3f, so it is "
           .. "not a control"):format(control, carries))
 
-      -- What this should be asking is `rate > control * 0.9`: the mod and the slow belt are
-      -- competing for the same item, and the mod must lose that competition every time the
-      -- slow belt is able to win it. It does not. The window a lane is judged over comes
-      -- from the speed of the belt being watched rather than the speed of whatever is
-      -- taking from it, so an express belt is looked at every three ticks while an item's
-      -- turn to leave comes round every eight, and five readings in eight take an item that
-      -- had not been called yet. doc/correctness-gaps.md has the measurement and what would
-      -- recognise it. Until that is fixed this is a watermark: it holds the loss where it
-      -- is and fails if it gets worse.
-      assert.is_true(rate > control * 0.45,
+      -- The mod and the slow belt are competing for the same item, and the mod must lose
+      -- that competition every time the slow belt is able to win it. Nine tenths rather
+      -- than all of it: the taking is held down by the items at the front of the lane
+      -- sitting one length apart, and the queue takes a moment to thin after each one comes
+      -- off, so it overshoots a little before it settles.
+      assert.is_true(rate > control * 0.9,
         ("the far end took %.3f items a tick against %.3f on the run the mod was kept off; "
           .. "the mod is taking more of what should have got through than it used to")
           :format(rate, control))

@@ -25,6 +25,7 @@ Version: 2.1.2
     - Fixed a belt held still by a circuit condition never overflowing: the belts feeding it now spill, while the one that was switched off keeps what it is carrying
     - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
     - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
+    - Fixed a belt handing over to a slower one taking about half of what the slower belt should have been given, rather than only the surplus
     - Fixed a belt feeding a loader making items out of nothing: what came off it went onto the loader and was put back on the belt as well
     - Fixed an overflow that landed on a belt further off than the one it was aimed at being put back on the belt it came from as well, making a second copy of it
   Info:

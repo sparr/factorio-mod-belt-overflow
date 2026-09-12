@@ -179,45 +179,32 @@ can be a long way upstream. Counting the items on every belt within reach either
 spill does tell the cases apart exactly, and was measured doing so, but the count has to be
 taken before the spill and so is paid on every one of them.
 
-### A belt taking what the far end could have had
+### A belt taking a little of what the far end could have had
 
 **Trigger:** a belt that is a dead end because what it hands over to is *slower*, rather than
-because it takes nothing. A fast belt handing over to a slow one is the case; so is a belt
-feeding a loader, which the mod calls a dead end whatever the loader is doing.
+because it takes nothing.
 
-**Effect:** the far end gets about half of what it should. Measured on the `mixed.lua`
-fixture -- four express belts into six yellow ones into a loader and a chest -- the chest
-takes 0.253 items a tick with the mod kept off and 0.124 with it watching, while 648 items
-go on the ground.
+**Effect:** the far end gets about nine tenths of what it would get with the mod switched
+off, rather than all of it. Measured on the `mixed.lua` fixture -- four express belts into
+six yellow ones into a loader and a chest -- 0.231 items a tick against 0.253 on an
+identical run the mod is kept away from.
 
-**Why:** `poll_interval_of` works the window out from `belt_speed_of(entity)`, the speed of
-the belt being watched. An item's turn to leave comes round at the speed of whatever is
-taking it. Express to yellow is a window of three ticks against a turn that comes every
-eight, so five readings in eight find an item that has simply not been called yet and take
-it. The comment on that function already says what is wrong with that: "a window shorter
-than that calls an item held up before its turn has even come round -- which means taking it
-before whatever is at the end of the line has had its chance at it."
+**Why:** what holds the taking down to the surplus is the items at the front of the lane
+sitting one length apart, which says the line behind is still pressing on it. Taking one off
+makes room for exactly one more. But the queue takes a moment to thin after each one comes
+off, and the front two stay a length apart while it does, so the taking overshoots a little
+before it settles.
 
-**How it hid:** the same fixture was duplicating items at the loader, because spilling put
-them on the loader, the mod could not tell, and put a copy back on the belt. The two were
-within a few percent of each other, so the test that exists to catch exactly this passed.
-Both are old. Neither would have hidden the other if the test had measured against what the
-fixture delivers with the mod switched off, rather than against a figure worked out from
-belt speeds, which counterfeit items satisfy just as well.
+**Duration:** none; it is a steady state rather than a delay.
 
-**What recognises it:** the speed of the *second* item along the lane, which is the
-throughput of the join and can be read off the belt without knowing anything about what is
-ahead. Measured over 120 ticks on an express belt: no second item at all when running
-freely, 0.03125 tiles a tick when metered by a yellow belt -- the yellow belt's own speed --
-and 0.00000 when there is nothing ahead at all. The front item cannot say this, because it
-stops at the end of the lane on every belt that hands over, flowing or not. It also gives
-the amount rather than only the fact, `(belt_speed - observed) / ITEM_SPACING` items a tick,
-which is the surplus and no more, and it answers the loader with no rule about loaders: a
-receiver of equal speed leaves nothing over.
-
-**Not yet built.** The signal is clean averaged over a hundred ticks and too noisy over one
-reading interval, since a metered belt's second item either moves a whole step or none at
-all depending where in the receiver's cycle the look lands.
+**It used to be half.** The reading asked only where the front item sat, against how far
+*this* belt could have carried it, and a belt handing over to a slower one creeps along at
+around a fifth of a tile from the end while that sum allows a quarter -- so it read as held
+up on every reading and took what the slow belt was about to be given. The far end got 0.124
+against the same 0.253. That hid for a long time because the same fixture was duplicating
+items at the loader by about as much as this was losing, and the test compared against a
+figure worked out from belt speeds, which counterfeit items satisfy. It now compares against
+a second copy of its own fixture that the mod is kept away from.
 
 ### An item id reused
 

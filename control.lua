@@ -512,22 +512,46 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       -- that was there. The first is the belt working; the second says nothing at
       -- all, and must not be read as the belt working, or a dead end an inserter is
       -- filling would never be found.
-      local held_up, arrived = false, false
-      if front and was and expected then
-        if front.unique_id == expected then
-          -- How far it could have got, against how far it had to go. Over a window long
-          -- enough for the belt to have carried it the whole length of the lane this says
-          -- simply that the same thing is still at the front, which is all it needs to
-          -- say: nothing left, and there was time for it to.
-          held_up = front.position <= (since * speed) + NOT_MOVED
-        elseif front.position <= was then
-          arrived = true
-        end
+      -- What a lane looks like is two things: how far apart its items are, and how fast
+      -- the run of them is creeping forward. A belt backed up behind a slower one does not
+      -- move in stops and starts, which is what this used to assume. Its items sit exactly
+      -- one length apart and slide forward continuously at the slower belt's speed --
+      -- measured on an express belt handing over to a yellow one, moving on 105 of 105
+      -- ticks sampled, at a third of the express belt's own speed. So:
+      --
+      --   spread out, or creeping at the belt's own speed   running freely
+      --   packed, creeping slower than the belt could go    a join taking that much
+      --   packed, not creeping at all                       stuck
+      --
+      -- The old reading asked only where the front item was sitting, against how far this
+      -- belt could have carried it. On a belt handing over to a slower one the front creeps
+      -- along at around a fifth of a tile from the end while that sum allows a quarter, so
+      -- it read as held up on every single reading and took the items the slow belt was
+      -- about to be given. Not now and then, by ill luck of timing: every time.
+      local second = detailed and detailed[2]
+      --- how far the front item got since the last look, when it is the same item
+      local crept
+      if front and was and expected and front.unique_id == expected then
+        crept = was - front.position
       end
+      -- Items one length apart at the front means the belt behind is still pressing on
+      -- this lane, so taking one off makes room for exactly one more and no more. That is
+      -- what keeps the taking down to the surplus without having to work the surplus out:
+      -- take too much and the queue thins, the gap at the front opens, and the taking
+      -- stops until the line behind has caught up.
+      local packed = front and second
+        and (second.position - front.position) <= ITEM_SPACING + NOT_MOVED
+      -- A lane with nothing creeping at all is stuck whether or not anything is queued
+      -- behind it, or a dead end holding one last item would keep it for ever.
+      local stopped = crept ~= nil and crept <= NOT_MOVED
+      local slowed = crept ~= nil and crept < (since * speed) - NOT_MOVED
+      -- A front item that is gone is a front item that got away, which is the one answer
+      -- that says plainly that this join is passing things, so nothing is taken for it.
+      local held_up = stopped or (slowed and packed)
 
       --- what will be at the front once this reading has done whatever it does
       local next_front = front
-      if held_up and not arrived then
+      if held_up then
         busy = true
         next_front = detailed[2]
         -- The whole of the front stack comes off, not one item out of it. A belt

@@ -775,7 +775,21 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
               -- of the line where it belongs.
               terminal_belt.reaches = terminal_belt.reaches or {}
               if returned and not placed then
-                terminal_belt.sources[line] = belt_behind(source) or source
+                -- Only onto a belt with something on it. What sends the hand back is the
+                -- spill coming straight back here, which says the ground is full; it says
+                -- nothing about the line behind, and belt_behind picks its answer by how
+                -- the belts are laid out rather than by what is riding on them. Stepping
+                -- onto an empty belt gains nothing -- there is nothing there to take --
+                -- and it puts the hand somewhere it can only be recovered from, since the
+                -- way home wants a spill and a hand over an empty belt spills nothing.
+                local back = belt_behind(source)
+                if back then
+                  local back_line = math.min(line, LANES[back.type] or 2)
+                  if back.get_transport_line(back_line).get_item_count() == 0 then
+                    back = nil
+                  end
+                end
+                terminal_belt.sources[line] = back or source
               elseif landed_at then
                 local reach = apart(landed_at, spill_pos)
                 local before_reach = terminal_belt.reaches[line]

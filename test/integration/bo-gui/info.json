@@ -1,0 +1,10 @@
+{
+  "name": "bo-gui",
+  "version": "0.0.1",
+  "title": "Belt Overflow window test",
+  "author": "Sparr",
+  "contact": "sparr0@gmail.com",
+  "factorio_version": "2.1",
+  "description": "The one thing about this mod that cannot be asked of a game with no client: whether closing a belt's window raises on_gui_closed naming that belt. Published with the mod's source, never to the mod portal.",
+  "dependencies": ["base", "belt-overflow"]
+}

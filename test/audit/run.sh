@@ -112,6 +112,11 @@ JSON
 rm -f "$data/script-output/bo-audit.txt"
 echo "auditing $save for $ticks ticks"
 
+# --benchmark, which cannot write to the save it loads. That is what makes it safe to point
+# this at somebody's own save. Do not switch it to --start-server without copying the save
+# first: a hosted game writes the map back over the file it loaded when it shuts down, and
+# doing that once turned a 331MB megabase into the 31MB slice that had just been cut out of
+# it. slice.sh hosts, and slice.sh copies.
 run=(nice -n 19 "$factorio" --benchmark "$save" --benchmark-ticks "$ticks" \
      --mod-directory "$data/mods" -c "$data/config.ini")
 if command -v systemd-run >/dev/null 2>&1; then

@@ -59,6 +59,79 @@ local function unpause() game.tick_paused = false end
 script.on_init(unpause)
 script.on_configuration_changed(unpause)
 
+--- Put the pressure back that cutting the slice took away.
+---
+--- The belts this is cut around are only interesting while something keeps feeding them.
+--- A slice severs whatever was doing that, so the belt drains, stops being a full end, and
+--- audits clean -- which is what two slices of a save with forty-six stuck dead ends in it
+--- did. So every belt left with nothing feeding it gets an infinity chest and a loader,
+--- which need no power and never run out, and the line is under pressure again.
+---
+--- What each chest holds is read off the belt it feeds, so the slice carries on carrying
+--- what it was carrying. A belt with nothing on it to read gets iron plates, which is a
+--- guess, but a belt with nothing on it was not the one being chased.
+---@param surface LuaSurface
+---@param area BoundingBox
+---@return integer
+local function feed_the_edges(surface, area)
+  local BEHIND = {
+    [defines.direction.north] = { 0, 1 },
+    [defines.direction.east] = { -1, 0 },
+    [defines.direction.south] = { 0, -1 },
+    [defines.direction.west] = { 1, 0 },
+  }
+  local placed = 0
+  for _, belt in pairs(surface.find_entities_filtered{ area = area,
+      type = { "transport-belt", "underground-belt", "splitter", "linked-belt" } }) do
+    local step = BEHIND[belt.direction]
+    local fed = #((belt.belt_neighbours or {}).inputs or {}) > 0
+    -- an underground exit is fed by its own far half, and a loader already feeds whatever
+    -- it points at, so neither wants another feeder
+    if belt.type == "underground-belt" and belt.belt_to_ground_type == "output" then
+      fed = fed or belt.underground_belt_neighbour ~= nil
+    end
+    if belt.valid and step and not fed and belt.type ~= "linked-belt" then
+      local what
+      local lines = belt.type == "splitter" and 8
+        or belt.type == "underground-belt" and 4 or 2
+      for line = 1, lines do
+        local contents = belt.get_transport_line(line).get_contents()
+        for _, stack in pairs(contents) do what = what or stack.name end
+      end
+      local at = belt.position
+      local mouth = { at.x + step[1], at.y + step[2] }
+      local behind = { at.x + step[1] * 2, at.y + step[2] * 2 }
+      -- Only where both tiles are already clear. Clearing them instead was the first
+      -- try and it destroyed the belt being fed: the tile behind a two-tile entity is
+      -- the entity, and a destroyed belt goes on being iterated over.
+      local clear = true
+      for _, spot in ipairs({ mouth, behind }) do
+        for _, in_the_way in pairs(surface.find_entities_filtered{ position = spot,
+            radius = 0.45 }) do
+          if in_the_way.valid and in_the_way.type == "item-entity" then
+            in_the_way.destroy()
+          elseif in_the_way.valid and in_the_way.type ~= "character" then
+            clear = false
+          end
+        end
+      end
+      local loader = clear and surface.create_entity{ name = "loader-1x1", position = mouth,
+        direction = belt.direction, force = belt.force, type = "output" }
+      local chest = loader and surface.create_entity{ name = "infinity-chest",
+        position = behind, force = belt.force }
+      if loader and chest then
+        chest.infinity_container_filters = {
+          { index = 1, name = what or "iron-plate", count = 100, mode = "exactly" } }
+        placed = placed + 1
+      else
+        if loader then loader.destroy() end
+        if chest then chest.destroy() end
+      end
+    end
+  end
+  return placed
+end
+
 script.on_event(defines.events.on_tick, function(event)
   if storage.doomed == nil then
     if event.tick < 2 then return end
@@ -85,6 +158,22 @@ script.on_event(defines.events.on_tick, function(event)
     end
     return
   end
+  if not storage.fed then
+    storage.fed = true
+    if where.feed ~= false then
+      local kept = {
+        { (math.floor(where.x / 32) - where.chunks) * 32,
+          (math.floor(where.y / 32) - where.chunks) * 32 },
+        { (math.floor(where.x / 32) + where.chunks + 1) * 32,
+          (math.floor(where.y / 32) + where.chunks + 1) * 32 },
+      }
+      local surface = game.surfaces[where.surface]
+      say(("slice: put %d chests and loaders where the feed was cut"):format(
+        surface and feed_the_edges(surface, kept) or 0))
+    end
+    return
+  end
+
   if not storage.saved then
     storage.saved = true
     -- Saving at all wants a game that is being hosted. A --benchmark run writes nothing

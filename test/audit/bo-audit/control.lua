@@ -35,6 +35,11 @@ local SETTLE = 600
 --- lands on a belt rides away, and the less time it has the nearer it still is.
 local WINDOW = 120
 
+--- Written next to this file by run.sh, and absent unless it was asked for. True means
+--- stop at the first round that finds a miss rather than working through all three.
+local ok_stop, stop_at_first = pcall(require, "stop-early")
+if not ok_stop then stop_at_first = false end
+
 local ROUNDS = {
   { name = "as loaded" },
   { name = "with the inserters switched off", stop = { "inserter" } },
@@ -475,6 +480,7 @@ local function audit(round_name)
   say(("full ends that neither moved nor spilled anything: %d"):format(missed))
   for i = 1, math.min(40, #examples) do say("  " .. examples[i]) end
   if #examples > 40 then say(("  ... and %d more"):format(#examples - 40)) end
+  return missed
 end
 
 ---Switch these off rather than take them off the map. Destroying thirty thousand
@@ -624,7 +630,20 @@ script.on_event(defines.events.on_tick, function(event)
       storage.swept_at = event.tick
       say(("noted the front item on %d full lanes"):format(note_heads()))
     elseif age == starts + SETTLE + WINDOW then
-      audit(round.name)
+      local missed = audit(round.name)
+      -- Written by run.sh when it is bisecting. The first round of a good build finds
+      -- nothing, so stopping at the first round that finds anything turns a run of three
+      -- rounds into a run of one, which on a megabase is the difference between waiting
+      -- two and a half minutes for an answer and waiting seven.
+      if stop_at_first then
+        -- One round is the whole run while bisecting: a good build finds nothing in it,
+        -- and on a megabase that is the difference between waiting a couple of minutes for
+        -- an answer and waiting seven.
+        say(("BISECT %s after one round"):format(missed == 0 and "CLEAN" or
+          ("%d misses"):format(missed)))
+        say("AUDIT COMPLETE")
+        return
+      end
       if index == #ROUNDS then say("AUDIT COMPLETE") end
     end
   end

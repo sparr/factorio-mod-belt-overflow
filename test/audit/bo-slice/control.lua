@@ -1,0 +1,71 @@
+--- Cut a small save out of a large one.
+---
+--- A megabase takes minutes to load and minutes more to run a round of the audit, which is
+--- a poor loop to chase one belt in. This keeps the chunks around a spot and deletes every
+--- other chunk on every surface, then saves what is left. The belts that were full stay
+--- full -- nothing is feeding them any more, but a belt the mod is failing to empty is not
+--- waiting on anything being fed to it -- and the mod's own notes about them survive in the
+--- save with everything else, which is the point: the state being chased comes with it.
+---
+--- Written next to this file by slice.sh.
+local where = require("where")
+
+--- How many chunks to throw away in a tick. Deleting a hundred thousand of them in one go
+--- makes the game sit for long enough that it looks hung.
+local PER_TICK = 3000
+
+local function say(line)
+  log(line)
+  helpers.write_file("bo-slice.txt", line .. "\n", true)
+end
+
+local function plan()
+  local doomed, kept = {}, 0
+  local middle = { x = math.floor(where.x / 32), y = math.floor(where.y / 32) }
+  for _, surface in pairs(game.surfaces) do
+    local ours = surface.name == where.surface
+    for chunk in surface.get_chunks() do
+      local near = ours
+        and math.abs(chunk.x - middle.x) <= where.chunks
+        and math.abs(chunk.y - middle.y) <= where.chunks
+      if near then
+        kept = kept + 1
+      else
+        doomed[#doomed + 1] = { surface = surface, x = chunk.x, y = chunk.y }
+      end
+    end
+  end
+  say(("slice: keeping %d chunks around %s %d,%d, throwing away %d"):format(
+    kept, where.surface, where.x, where.y, #doomed))
+  return doomed
+end
+
+script.on_event(defines.events.on_tick, function(event)
+  if storage.doomed == nil then
+    if event.tick < 2 then return end
+    storage.doomed = plan()
+    storage.at = 1
+    return
+  end
+  if storage.at <= #storage.doomed then
+    local last = math.min(storage.at + PER_TICK - 1, #storage.doomed)
+    for i = storage.at, last do
+      local one = storage.doomed[i]
+      if one.surface.valid then one.surface.delete_chunk({ one.x, one.y }) end
+    end
+    storage.at = last + 1
+    if storage.at % 30000 < PER_TICK then
+      say(("slice: %d of %d thrown away"):format(storage.at, #storage.doomed))
+    end
+    return
+  end
+  if not storage.saved then
+    storage.saved = true
+    -- Saving at all wants a game that is being hosted. A --benchmark run writes nothing
+    -- whichever of these is called -- server_save and auto_save both return quietly and
+    -- leave the saves directory empty -- so slice.sh starts a server instead.
+    say("slice: saving " .. where.save)
+    game.server_save(where.save)
+    say("SLICE COMPLETE")
+  end
+end)

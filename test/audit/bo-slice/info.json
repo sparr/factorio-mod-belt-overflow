@@ -1,0 +1,9 @@
+{
+  "name": "bo-slice",
+  "version": "0.0.1",
+  "title": "Belt Overflow slice",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "description": "Cuts a small save out of a large one: keeps the chunks near a spot and throws the rest away. For chasing something the audit found on a megabase without waiting minutes for every look.",
+  "dependencies": ["base"]
+}

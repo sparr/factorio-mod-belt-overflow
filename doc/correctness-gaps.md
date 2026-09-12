@@ -158,12 +158,19 @@ past free ground for a belt. Measured with open ground all round, a belt one til
 spot took nothing at all in ten tries while every item landed on the ground at the spot
 itself; a belt standing on the spot took six of ten. So this needs no free ground nearer
 than the nearest belt with room, and that belt further from the spot than the tile the mod
-checks. That is a local condition, not a buried map, and a jammed dead end arrives at it on
-its own: its pile grows outward from the same spot, and when the frontier passes a
+checks. That is a local condition rather than a buried map, and a jammed dead end works its
+way towards it: its pile grows outward from the same spot, and when the frontier passes a
 neighbouring belt that belt becomes the nearest free slot and stays one. Moving the taking
-further up the line does not help, since the putting down stays where it was. What keeps it
-rare in ordinary play is the other half -- a dead end with open ground in front lands every
-spill at the spot itself and never touches a belt.
+further up the line does not help, since the putting down stays where it was.
+
+How long that takes is the saving grace. The ground is filled a stack at a time, not an item
+at a time: each spill tops up the heap this belt made last time until it holds a full stack,
+so the frontier does not move at all for fifty to two hundred items, and `reaches` does not
+either. A yellow belt fills one heap in about seven seconds and a tile's worth of them in
+half a minute, which puts a belt two tiles off some thousands of items away -- minutes of
+unbroken jamming at best, hours at an ordinary rate. And the other half of the condition
+keeps it rarer still: a dead end with open ground in front lands every spill at the spot
+itself and never touches a belt at all.
 
 **Where it bites hardest:** a space platform, whose floor is small, finite and mostly belt,
 so "nothing on this floor will take it" is reached routinely and every such reading is a

@@ -121,6 +121,19 @@ describe("a great many belts built in one tick", function()
         -19 + 2 * (n % 20), -19 + 2 * math.floor(n / 20), E)
     end
     assert.are.equal(HOW_MANY, #made, "the fixture did not build what it meant to")
+    after_ticks(1, function()
+      -- Asserting the budget on purpose, not by accident. A mod cloning a factory must not
+      -- turn into one tick that judges everything, because a fixed amount of work per tick
+      -- is what the rest of this mod is arranged around. If the budget is ever removed
+      -- deliberately, this is the test to delete.
+      local done = 0
+      for _, entity in ipairs(made) do
+        if watched(entity) then done = done + 1 end
+      end
+      assert.is_true(done > 0, "a tick judged none of them at all")
+      assert.is_true(done < HOW_MANY,
+        ("one tick judged all %d of them, so nothing is holding the work down"):format(HOW_MANY))
+    end)
     after_ticks(6, function()
       local missed = 0
       for _, entity in ipairs(made) do

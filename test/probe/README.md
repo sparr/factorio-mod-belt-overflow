@@ -42,6 +42,19 @@ custom event's name. It exists to answer the two questions one mod cannot ask by
 whether somebody else can subscribe to a custom event a prototype names, and whether
 `raise_event` will carry a custom-event prototype back the other way.
 
+## Order across a save, and a multiplayer join
+
+```
+test/probe/order.sh
+```
+
+`bo-order` writes tables into `storage`, saves, loads the save back twice, and prints the
+`pairs()` order each time. A joining multiplayer client builds its Lua state by deserializing
+while everybody else's was built by running, so a mod whose behaviour depends on iteration
+order can desync on a join and on nothing else. It also checks that a `LuaEntity` kept in
+`storage` comes back valid, and asks whether a sticker will attach to a belt -- the last thing
+in the prototype API with a periodic trigger that might have reached one.
+
 ## Counting a real save
 
 ```

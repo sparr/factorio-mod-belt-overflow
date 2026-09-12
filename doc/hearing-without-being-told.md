@@ -270,16 +270,22 @@ heard by us alone.
    mods raise. `data-final-fixes.lua` appends a `script` effect naming the first to the
    `created_effect` of every `transport-belt`, `underground-belt`, `linked-belt`, `splitter`,
    `loader` and `loader-1x1` prototype.
-2. `onBeltCreated` writes the entity into `storage.pending_builds`, keyed by unit number, and
-   does nothing else. It is running inside somebody's `create_entity` and the belt is not
-   joined up yet. Being a channel of our own, it needs no check that the effect was ours.
+2. `onBeltCreated` appends the entity to a list in `storage.pending_builds` and does nothing
+   else. It is running inside somebody's `create_entity` and the belt is not joined up yet.
+   Being a channel of our own, it needs no check that the effect was ours. A list with an
+   integer cursor rather than a table keyed by unit number, for the multiplayer reason set out
+   further down; a set beside it, only ever asked about membership, keeps a belt built and
+   rebuilt in one tick from being judged twice.
 3. `drain_new_belts` runs at the top of `on_tick`, before anything is read, and puts each
    belt through `check_and_update_neighborhood` -- the same call the build events already
    make. It is bounded at 256 belts a tick and whatever is left over waits, so a mod cloning
    a factory cannot turn into a spike.
 4. The queue lives in `storage` rather than in a local, because a save can be written between
-   the tick the belt appears in and the tick it is looked at. A `LuaEntity` survives that, and
-   the drain checks `valid` for the belt that was built and taken away in between.
+   the tick the belt appears in and the tick it is looked at -- and because a multiplayer
+   client joining in that gap must inherit it. A `LuaEntity` survives the round trip and comes
+   back valid, measured, and the drain checks `valid` anyway for the belt that was built and
+   taken away in between. Once the drain catches up the queue is dropped outright rather than
+   left to grow for as long as the game lasts.
 5. `onModifyEntity` now lets loaders through as well as belts, and
    `check_and_update_neighborhood` judges the entity itself only if it is a belt. A loader is
    worth hearing about because a belt handing over to one is a dead end; a loader is not worth
@@ -301,6 +307,71 @@ test arena is small enough that the background reading comes round within a coup
 ticks. Any test generous enough to wait that long passes with the whole feature ripped out.
 The end-to-end tests in `lifecycle.lua` are in exactly that position and are no proof of
 anything here; one or two ticks is a window only the trigger can meet.
+
+## A player joining a game already in progress
+
+A joining multiplayer client does not run the game from the beginning. It receives the state
+at some tick and carries on from there, which means its Lua state was built by deserializing
+while everybody else's was built by running. Anything the mod keeps outside `storage` is
+therefore re-derived on that client alone and can differ from everyone else's -- which is
+exactly why the background reading keeps its chunk iterator out of `storage` and stores only
+how far along it is.
+
+The queue of belts waiting to be looked at is in `storage`, so it transfers with everything
+else. A client that joins between the tick a belt was built and the tick it is judged
+inherits the same queue and judges the same belts on the same tick. Two things about that
+were worth measuring rather than assuming, and both were measured on 2.1.17:
+
+- **A `LuaEntity` held in `storage` survives the round trip.** Written into a save and read
+  back, it comes back valid with the same `unit_number`. Had it not, the queue would have been
+  losing belts on every save and every join, silently.
+- **`pairs()` gives the same order after a load as before the save.** Four shapes were tried:
+  keys sequential and large, keys scattered so the order is the hash's rather than merely
+  ascending, and both of those again after being churned -- filled and partly emptied sixty
+  times over, so the table's layout was reached by insertion and deletion rather than by
+  inserting the keys it ends up holding. Every one came back in exactly the order it went in.
+
+That second result says the budgeted drain was safe as it stood, because the belts it takes
+in a tick would be the same ones on every client. **The drain does not rely on it anyway.**
+The queue is a list with an integer cursor rather than a table keyed by unit number, so which
+belts a tick takes is a question of arithmetic and not of iteration order. Nothing documents
+the ordering guarantee, the failure mode if it ever changed would be a desync rather than a
+visible bug, and an index costs nothing. A set keyed by unit number sits beside the list to
+keep a belt built and rebuilt in one tick from being judged twice; it is only ever asked
+whether it contains something, never iterated.
+
+Nothing else the mod added here lives outside `storage`: the budget is a constant and the
+drain is a function of the queue.
+
+## Other things that might have served, and do not
+
+Asked of the API rather than of memory, for the residual gaps below.
+
+**A periodic trigger on the prototype** would be the prize: an engine-driven heartbeat per
+belt would replace walking the map for every one of the remaining gaps at once, since it
+would re-offer each belt on a schedule without any chunk iteration. `regular_trigger_effect`
+exists, and is declared only by `ArtilleryFlarePrototype` and `ParticlePrototype`.
+`trigger_interval` belongs to `LandMinePrototype` alone. Neither reaches a belt.
+
+**A sticker** was the last candidate, because `StickerPrototype` carries `update_effects`,
+which is periodic, and a sticker attaches to an entity. A belt will not take one: measured,
+`create_entity` refuses with "Can't create sticker, target does not accept stickers", and
+there is no prototype property to change its mind -- only `sticker_box` and
+`stickers_per_square_meter`, neither of which is a permission. It would have been rejected on
+cost anyway, since it means one extra entity per belt and 66,981 of them on a real save.
+
+**An event for wires or circuits** does not exist. All 225 events the game has were read;
+none mentions a wire, a circuit, or a control behaviour, and none reports a script changing a
+belt's direction. `on_player_rotated_entity` and `on_player_flipped_entity` cover the player
+doing it and nothing covers a script. The mod's existing claim about this is accurate.
+
+**`dying_trigger_effect`** fires when something is killed by damage, which
+`on_entity_died` already reports. It says nothing about `destroy()`, which is the removal case
+that is actually missing.
+
+So there is no second mechanism to find. What is left for the gaps below is
+`register_on_object_destroyed` for removal, a mod choosing to tell us for the rest, and the
+background reading underneath both.
 
 ## What the background reading is still for
 

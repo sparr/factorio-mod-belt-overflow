@@ -1,0 +1,8 @@
+{
+  "name": "bo-order",
+  "version": "0.0.1",
+  "title": "pairs order across a save",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

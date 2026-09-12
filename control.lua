@@ -1194,11 +1194,33 @@ local function onBeltCreated(event)
   local entity = event.source_entity
   if entity == nil or not entity.valid then return end
   local pending = storage.pending_builds
-  if pending == nil then pending = {} storage.pending_builds = pending end
-  -- Keyed by unit number, so a belt built and rebuilt in one tick is looked at once. The
-  -- entity itself is kept rather than its position, because storage holds a LuaEntity
-  -- across a save and a load perfectly well and the drain checks it is still valid.
-  pending[entity.unit_number] = entity
+  if pending == nil or pending.n == nil then
+    -- nil, or left in some older shape by a build that queued them differently. Belts in a
+    -- queue thrown away here are found by the background reading, so this costs a delay and
+    -- never an answer.
+    pending = { n = 0, at = 0, queue = {}, seen = {} }
+    storage.pending_builds = pending
+  end
+  -- A list, in the order the belts arrived, and separately a set to keep a belt built and
+  -- rebuilt in the same tick from being looked at twice.
+  --
+  -- A list rather than one table keyed by unit number, because the drain takes only so many
+  -- a tick and which ones it takes must not depend on the order pairs() happens to give. A
+  -- multiplayer client that has just joined built its Lua state by deserializing the save
+  -- while everybody else's was built by running, and if those two iterated a table
+  -- differently they would judge different belts on the same tick and the game would come
+  -- apart. Measured on 2.1.17, they do not: four table shapes, including one whose layout
+  -- was reached by churn and whose keys are scattered, all came back from a save in exactly
+  -- the order they went in. But nothing documents that, and an integer index needs no such
+  -- promise.
+  --
+  -- The entity is kept rather than its position, because storage holds a LuaEntity across a
+  -- save and a load perfectly well -- measured, it comes back valid -- and the drain checks.
+  local unit_number = entity.unit_number--[[@as uint]]
+  if pending.seen[unit_number] then return end
+  pending.seen[unit_number] = true
+  pending.n = pending.n + 1
+  pending.queue[pending.n] = entity
 end
 
 --- How many newly built belts are looked at in a tick.
@@ -1209,21 +1231,29 @@ end
 --- thing the rest of this file is arranged to avoid. Whatever is left over waits a tick.
 local DRAIN_BUDGET = 256
 
----Look at the belts built since the last tick.
+---Look at the belts built since the last tick, in the order they were built.
 function drain_new_belts()
   local pending = storage.pending_builds
   if pending == nil then return end
-  local budget = DRAIN_BUDGET
-  for unit_number, entity in pairs(pending) do
-    if budget <= 0 then return end
-    budget = budget - 1
-    pending[unit_number] = nil
+  if pending.n == nil then storage.pending_builds = nil return end
+  if pending.at >= pending.n then return end
+
+  local last = pending.n
+  if last > pending.at + DRAIN_BUDGET then last = pending.at + DRAIN_BUDGET end
+  for i = pending.at + 1, last do
+    local entity = pending.queue[i]
+    pending.queue[i] = nil
     -- Built and taken away again before this came round, which the ordinary removal
     -- handlers will have dealt with.
-    if entity.valid then
+    if entity and entity.valid then
       onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
     end
   end
+  pending.at = last
+
+  -- Caught up. Start again from nothing rather than letting the list and the set grow for
+  -- as long as the game lasts.
+  if pending.at >= pending.n then storage.pending_builds = nil end
 end
 
 

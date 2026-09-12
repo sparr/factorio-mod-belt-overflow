@@ -614,7 +614,16 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
           -- ran down, and a rotation to turn the answer to face the right way.
           local dir = entity.direction
           local ahead = AHEAD[dir]
-          local lane_front = tl.get_line_item_position(0)
+          -- Where this belt's own lane ends, not where the lane being taken from ends.
+          -- When the hand has moved back up the line the two are different belts, and the
+          -- putting down is meant to stay at the end of the line while the taking moves:
+          -- that is the whole point of moving it, since the pile has been growing from
+          -- that spot and the ground beside it is what filled up. Reading the position off
+          -- the lane in hand instead walked the pile backwards with the hand, a tile at a
+          -- time, which nothing wanted and which left the ground at the end of the line
+          -- untouched.
+          local aimed = source == entity and tl or entity.get_transport_line(line)
+          local lane_front = aimed.get_line_item_position(0)
           local spill_pos
           if (entity.type=="underground-belt" and entity.belt_to_ground_type=="input") or
             ( entity.type=="linked-belt"      and entity.linked_belt_type   =="input")

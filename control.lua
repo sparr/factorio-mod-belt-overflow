@@ -48,6 +48,18 @@ local poll_intervals = {}
 --- Limiting it is for tests, which need spilling to be able to fail somewhere small.
 local spill_reach
 
+--- Whether what comes off a belt gathers into one pile of a full stack, or lies on the
+--- ground an item at a time. Gathering is the default: a factory overflowing in earnest
+--- makes a great many item entities otherwise, and they are all in the same place anyway.
+--- Some players would rather see what the game does with anything else dropped on the
+--- ground, so it is a setting rather than a rule.
+local spill_stacks
+
+local function refreshSpilling()
+  spill_stacks = settings.global['belt_overflow_spill_stacks'].value--[[@as boolean]]
+end
+refreshSpilling()
+
 local function refreshPolling()
   local reach = settings.global['belt_overflow_spill_reach'].value--[[@as integer]]
   spill_reach = reach > 0 and reach or nil
@@ -883,7 +895,7 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
               -- That is a validity check and two comparisons, not a hunt for the
               -- nearest pile that still has room.
               terminal_belt.piles = terminal_belt.piles or {}
-              local pile = not placed and terminal_belt.piles[line]
+              local pile = not placed and spill_stacks and terminal_belt.piles[line]
               if pile and pile.valid then
                 local heap = pile.stack
                 if heap.valid_for_read and heap.name == itemstack.name
@@ -922,11 +934,14 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                   stack = itemstack,
                   enable_looted = false,
                   allow_belts = true,
-                  drop_full_stack = true,
+                  drop_full_stack = spill_stacks,
                   max_radius = spill_reach,
                 }
                 if made[1] then
-                  terminal_belt.piles[line] = made[1]
+                  -- Only worth remembering while piles are being gathered; with the
+                  -- setting off there is nothing to top up, and a pile remembered would
+                  -- only be one more thing to check the validity of.
+                  if spill_stacks then terminal_belt.piles[line] = made[1] end
                   landed_at = made[1].position
                 end
                 returned = items_on_either(entity, line, source, source_line) > before
@@ -1617,6 +1632,8 @@ local function onRuntimeModSettingChanged(args)
     updateIndicators()
   elseif args.setting == "belt_overflow_spill_reach" then
     refreshPolling()
+  elseif args.setting == "belt_overflow_spill_stacks" then
+    refreshSpilling()
   end
 end
 

@@ -92,10 +92,16 @@ The other three read the same way. The Gleba belt, a yellow stub whose inserters
 switched off, shed within a beat or two of its front item stopping, cycle after cycle. The
 Fulgora one, an express stub feeding a bulk inserter, filled and then sat out the quiet
 cap: 56 ticks from the lane filling to the first stack coming off, inside the bound above.
-It also carries a fact worth keeping: that belt is disabled by script in the save itself --
-`active` reads false, something in the original modded playthrough switched it off -- and
-that stops neither the belt behind pushing items onto it, where they stand, nor this mod
-taking them off. The Vulcanus one has a bulk inserter setting its rhythm: the lane fills
+Its trace first read as a belt disabled by script -- `active` reads false on it -- until
+`test/probe/stopped.sh` showed that `active` reads false on every transport belt, stopped
+or not, and that `disabled_by_script` does nothing whatever to a belt's items: a disabled
+belt conveys, a run of nothing but disabled belts conveys, and a moving belt pushes items
+onto a lone disabled one across a tier boundary, with `status` reading working throughout.
+The one stop that stops is the circuit one, and it also seals the belt's input: nothing is
+pushed onto a circuit-stopped belt by the belt behind, which stands and packs instead --
+though a scripted `insert_at_back` still lands on it, so a spill allowed onto belts can
+put an item on a stopped one, where it stays. The Vulcanus one has a bulk inserter setting
+its rhythm: the lane fills
 whenever the inserter pauses and is drained a stack a reading as soon as the backoff lets
 the mod look, which is a high duty cycle for being caught mid-delay, and why it showed up
 in both audits of that world.

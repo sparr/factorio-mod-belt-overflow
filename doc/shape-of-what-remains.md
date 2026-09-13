@@ -154,8 +154,11 @@ empties it in normal running, the lane fills whenever the inserter pauses, and t
 drains it a stack a reading as soon as the backoff lets it look. It is the delay gap with a
 high duty cycle, not a fault, and nothing on it is lost. The Fulgora and Gleba belts have
 since been watched the same way and read the same, so all four of the audits' residual
-finds are now traced; the catalog's delay entry has the particulars, including the Fulgora
-belt being disabled by script in the save itself and shedding all the same.
+finds are now traced; the catalog's delay entry has the particulars. Chasing a red herring
+in the Fulgora trace also settled what stopping a belt stops: `disabled_by_script` does
+nothing to a belt's items and `active` reads false on every belt, so only the circuit stop
+stops, and it seals the belt's input while it does -- `test/probe/stopped.sh` has the
+measurements.
 
 ## One that is not this mod's to fix
 

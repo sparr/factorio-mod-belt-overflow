@@ -1,0 +1,63 @@
+bo-stopped on 2.1.17
+before anything is stopped:
+  A middle status=1 active=false
+  C middle status=1 active=false
+  A: middle and its neighbour share a line: false
+the moment after stopping (the circuit one needs a tick to take):
+  A middle status=1 active=false
+  C middle status=1 active=false
+a tick after loading:
+  A middle status=1 active=false
+  C middle status=59 active=false
+  A: script-disabled middle still shares a line with its neighbour: false
+  C: circuit-stopped middle still shares a line with its neighbour: false
+  40 A per-belt[4 0 0 0 0 0] last_front=- special status=1 active=false
+  40 B per-belt[4 0 0 0 0 0] last_front=-
+  40 C per-belt[4 0 0 0 0 0] last_front=- special status=59 active=false
+  40 D per-belt[1 2 1] last_front=0.70 special status=1 active=false
+  40 E per-belt[4 0 0 0 0 0] last_front=-
+  80 A per-belt[4 3 1 0 0 0] last_front=- special status=1 active=false
+  80 B per-belt[4 3 1 0 0 0] last_front=-
+  80 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+  80 D per-belt[1 3 4] last_front=0.00 special status=1 active=false
+  80 E per-belt[4 3 1 0 0 0] last_front=-
+ 120 A per-belt[4 3 3 2 0 0] last_front=- special status=1 active=false
+ 120 B per-belt[4 3 3 2 0 0] last_front=-
+ 120 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 120 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 120 E per-belt[4 3 3 2 0 0] last_front=-
+ 160 A per-belt[4 3 3 3 3 0] last_front=- special status=1 active=false
+ 160 B per-belt[4 3 3 3 3 0] last_front=-
+ 160 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 160 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 160 E per-belt[4 3 3 3 3 0] last_front=-
+ 200 A per-belt[4 3 3 3 3 4] last_front=0.03 special status=1 active=false
+ 200 B per-belt[4 3 3 3 3 4] last_front=0.03
+ 200 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 200 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 200 E per-belt[4 3 3 3 3 4] last_front=0.03
+ 240 A per-belt[4 4 4 4 4 4] last_front=0.00 special status=1 active=false
+ 240 B per-belt[4 4 4 4 4 4] last_front=0.00
+ 240 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 240 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 240 E per-belt[4 4 4 4 4 4] last_front=0.00
+ 280 A per-belt[4 4 4 4 4 4] last_front=0.00 special status=1 active=false
+ 280 B per-belt[4 4 4 4 4 4] last_front=0.00
+ 280 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 280 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 280 E per-belt[4 4 4 4 4 4] last_front=0.00
+ 320 A per-belt[4 4 4 4 4 4] last_front=0.00 special status=1 active=false
+ 320 B per-belt[4 4 4 4 4 4] last_front=0.00
+ 320 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 320 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 320 E per-belt[4 4 4 4 4 4] last_front=0.00
+at the end:
+ 350 A per-belt[4 4 4 4 4 4] last_front=0.00 special status=1 active=false
+ 350 B per-belt[4 4 4 4 4 4] last_front=0.00
+ 350 C per-belt[4 4 0 0 0 0] last_front=- special status=59 active=false
+ 350 D per-belt[4 4 4] last_front=0.00 special status=1 active=false
+ 350 E per-belt[4 4 4 4 4 4] last_front=0.00
+  B: insert_at_back onto the first belt of the all-stopped run: false
+  C: insert_at_back onto the circuit-stopped belt itself: true
+  A: insert_at_back onto the script-disabled belt itself: false
+DONE

@@ -81,3 +81,20 @@ save. With no save named it creates a map and loads it back, so the transcript a
 the counter surviving the round trip; that transcript from 2.1.17 is kept here as
 `ids-transcript-2.1.17.txt`. The findings are in the "An item id reused" entry of
 `doc/correctness-gaps.md`.
+
+## What stopping a belt stops
+
+```
+test/probe/stopped.sh
+```
+
+`bo-stopped` measures the two ways of stopping a belt against what actually happens to the
+items. `disabled_by_script` does nothing to them: a disabled belt conveys, a run of nothing
+but disabled belts conveys exactly like an untouched one, and a moving belt pushes items
+onto a lone disabled belt across a tier boundary, with `status` reading working the whole
+time. `active` reads false on every transport belt, stopped or not, so neither field says
+anything about a belt's items. The one stop that stops is a circuit condition with a wire,
+and it also seals the belt's input: nothing is pushed onto it by the belt behind, which
+packs instead, though a scripted `insert_at_back` still lands on it. The transcript from
+2.1.17 is kept here as `stopped-transcript-2.1.17.txt`, and the findings are folded into
+the notice-delay entry of `doc/correctness-gaps.md`.

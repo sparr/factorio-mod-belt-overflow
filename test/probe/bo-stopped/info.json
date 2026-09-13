@@ -1,0 +1,8 @@
+{
+  "name": "bo-stopped",
+  "version": "0.0.1",
+  "title": "what a stopped belt does to items",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

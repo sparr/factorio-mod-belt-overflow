@@ -126,7 +126,7 @@ for _, way in ipairs(WAYS_IN) do
         local built = world.belts()
         assert.is_true(#built > 0, "nothing was built at all")
         world.feed(built)
-        after_ticks(world.FEED + world.SETTLE + (way.silent and world.RESCAN or 0), function()
+        after_ticks(world.FEED + world.SETTLE, function()
           assert.is_true(world.loose() > 0,
             "the mod never noticed the belt, so nothing came off the end of it")
         end)
@@ -233,8 +233,15 @@ local WAYS_OUT = {
   },
   {
     name = "a script destroys it without saying so",
-    -- nothing is raised, so nothing but the background reading of the map will find it
-    silent = true,
+    -- Nothing is raised, and for a long time nothing here heard it: what found the belt
+    -- behind was the mod reading the map again in the background, which this was given the
+    -- better part of a minute for. It is heard at once now. The mod writes down where every
+    -- belt it has seen stands and asks the engine to say when one of them goes, which is the
+    -- only way to hear a destroy() that raises nothing.
+    --
+    -- Dropping the allowance does not prove that, and it is worth being plain about it: this
+    -- arena is small enough that the background reading comes round inside the window the
+    -- test already waits. What proves it is test/ft/created.lua, which counts in ticks.
     take = function(gate) gate.destroy() end,
   },
 }
@@ -246,7 +253,7 @@ for _, way in ipairs(WAYS_OUT) do
         local feeding, gate = line_with_a_gate(ahead)
         way.take(gate)
         world.feed(feeding)
-        after_ticks(world.FEED + world.SETTLE + (way.silent and world.RESCAN or 0), function()
+        after_ticks(world.FEED + world.SETTLE, function()
           assert.is_true(world.loose_near(2, 0, 1.6) > 0,
             "the belt behind it kept its items, so the mod still thinks there is "
             .. "something ahead")

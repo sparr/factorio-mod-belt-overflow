@@ -339,6 +339,68 @@ local function cleartermbelt(unit_number)
   end
 end
 
+--- Where a belt stands, packed into a single number.
+---
+--- One number per belt rather than a table per belt, because there is one of these for every
+--- belt on the map and a Lua table apiece would be the expensive way to say two integers.
+--- Kept per surface so that the surface index does not have to be squeezed in beside the
+--- coordinates: a tile x or y needs 21 bits to reach the corner of the largest map there is,
+--- and a double holds 53 exactly, which leaves no room to be careless with.
+---@param position MapPosition
+---@return number
+local function packed_position(position)
+  return (math.floor(position.x) + 1048576) * 2097152 + (math.floor(position.y) + 1048576)
+end
+
+---@param packed number
+---@return MapPosition
+local function unpacked_position(packed)
+  local x = math.floor(packed / 2097152)
+  return { x = x - 1048576 + 0.5, y = packed - x * 2097152 - 1048576 + 0.5 }
+end
+
+---Remember where this belt stands, and ask to be told when it goes.
+---
+---Both halves are for the same purpose and neither works without the other.
+---register_on_object_destroyed is the only way to hear a belt destroyed by a script that
+---raises nothing, and it cannot be refused -- but what it reports is a number and nothing
+---else, and the entity is invalid by the time it arrives. Re-reading the belts around where
+---it stood is the whole point, so where it stood has to have been written down in advance.
+---
+---Measured in test/probe/size.sh: about eight bytes of save for the registration and twelve
+---for the position, so some 1.3MB on the 66,981 belt-likes of a real Space Age save, against
+---a file already 47MB.
+---@param entity LuaEntity
+local function remember(entity)
+  local unit_number = entity.unit_number
+  if unit_number == nil then return end
+  local all = storage.belt_positions
+  if all == nil then all = {} storage.belt_positions = all end
+  local surface_index = entity.surface.index
+  local here = all[surface_index]
+  if here == nil then here = {} all[surface_index] = here end
+  -- Registering a second time is harmless and returns the same number, but it is a call into
+  -- the engine for every belt the mod looks at, which is a great many. The lookup is cheaper.
+  if here[unit_number] ~= nil then return end
+  script.register_on_object_destroyed(entity)
+  here[unit_number] = packed_position(entity.position)
+end
+
+---Stop expecting to hear about this belt, because we have just heard about it another way.
+---
+---Every ordinary way of removing a belt -- mined, died, destroyed with raise_destroy -- is
+---reported while the entity is still there to be looked at, and is dealt with then.
+---on_object_destroyed arrives for the same belt a tick later regardless, since the
+---registration cannot be cancelled. Dropping the entry here is what keeps that second
+---telling from doing the same work twice.
+---@param unit_number uint?
+local function forget(unit_number)
+  if unit_number == nil or storage.belt_positions == nil then return end
+  for _, here in pairs(storage.belt_positions) do
+    if here[unit_number] ~= nil then here[unit_number] = nil return end
+  end
+end
+
 --- How far apart items sit on a belt when it is packed, which is what a lane advances by
 --- each time it lets one more thing on.
 local ITEM_SPACING = 0.25
@@ -985,6 +1047,10 @@ local function check_and_update_entity(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
   if entity then
+    -- Every belt the mod ever looks at, which is how the ones that were already standing
+    -- when it arrived get remembered: refreshData walks all of them, and so in time does the
+    -- background reading.
+    remember(entity)
     local t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
     local unit_number = entity.unit_number--[[@as uint]]
     if #t>0 then
@@ -1145,6 +1211,7 @@ local function check_and_update_neighborhood(args)
 
   if removal then
     cleartermbelt(entity.unit_number--[[@as uint]])
+    forget(entity.unit_number)
   elseif BELT_TYPES[entity.type] then
     check_and_update_entity{entity=entity}
   end
@@ -1246,6 +1313,10 @@ function drain_new_belts()
     -- Built and taken away again before this came round, which the ordinary removal
     -- handlers will have dealt with.
     if entity and entity.valid then
+      -- Here as well as in check_and_update_entity, because that one judges belts and a
+      -- loader is never judged -- and a loader going away changes the answer for whatever
+      -- feeds the belt it fed.
+      remember(entity)
       onModifyEntity{entity = entity--[[@as BeltLikeEntity]], removal = false}
     end
   end
@@ -1300,6 +1371,11 @@ local function refreshData()
   for _,object in pairs(all_indicators()) do object.destroy() end
   storage.terminal_belts={}
   storage.active_belts={}
+  -- Thrown away and built again as the walk goes, for the same reason as the rest: whatever
+  -- was stored has just been declared untrustworthy. The registrations themselves survive,
+  -- since the engine keeps those and will not be told otherwise, but registering a belt a
+  -- second time is harmless and hands back the number it gave the first time.
+  storage.belt_positions=nil
   storage.sweep_list=nil
   storage.sweep_index=nil
   -- and find every belt, again in one walk rather than one per kind
@@ -1423,9 +1499,10 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, onRuntimeModSetti
 -- exists and the tick it is first watched, which the trigger closes to one and the reading
 -- does not.
 
--- Taking a belt away is another matter: a created_effect says nothing about it, and
--- register_on_object_destroyed is not in yet, so every way of removing one is still heard
--- here. There is no handler for script_raised_teleported because the engine will not
+-- Taking a belt away is another matter: a created_effect says nothing about it. The engine is
+-- asked to report it instead, through register_on_object_destroyed further down, but these
+-- stay all the same and are not redundant -- they report a belt while it is still standing,
+-- which is when its neighbourhood can be read without having remembered anything. There is no handler for script_raised_teleported because the engine will not
 -- teleport a belt, an underground, a splitter or a linked belt at all: a mod that wants one
 -- somewhere else has to destroy it and build it again, which these already hear.
 script.on_event(defines.events.script_raised_destroy, onRemoveEntity)
@@ -1463,12 +1540,23 @@ script.on_event(defines.events.on_entity_died, onRemoveEntity)
 script.on_event(defines.events.on_tick, onTick)
 
 ---Whichever surface the caller meant.
+---
+---An index or a name is looked up; a LuaSurface is taken as it is. Asked by object_name
+---rather than by type(), which is what this used to do and got wrong: a LuaSurface is not a
+---table as far as type() is concerned, so a mod handing one of these the surface it already
+---had -- which the signature invites -- fell through to indexing game.surfaces with it and
+---brought the game down. Anything else, including a table that is not a surface at all,
+---answers nil rather than raising.
 ---@param which LuaSurface|uint|string|nil
 ---@return LuaSurface?
 local function surface_named(which)
   if which == nil then return game.surfaces[1] end
-  if type(which) == "table" then return which.valid and which or nil end
-  return game.surfaces[which]
+  local kind = type(which)
+  if kind == "number" or kind == "string" then return game.surfaces[which] end
+  if kind ~= "table" and kind ~= "userdata" then return nil end
+  local ok, name = pcall(function() return which.object_name end)
+  if not ok or name ~= "LuaSurface" then return nil end
+  return which.valid and which or nil
 end
 
 ---Look again at one spot, for a mod that has just changed something there.
@@ -1549,6 +1637,41 @@ local function onToldOfChange(event)
     refreshPosition(event.position, which)
   end
 end
+
+---A belt that was there a moment ago has gone, and nobody said so.
+---
+---The other half of hearing about a belt without being told. A created_effect reports a belt
+---appearing and says nothing whatever about one going away, and a mod calling destroy()
+---without raise_destroy tells nobody at all -- which used to leave the belt behind it
+---believing it still had somewhere to go, backing up in silence until the background reading
+---of the map came round, about half a minute on a real save.
+---
+---What arrives here is a number. The entity is already invalid, so the position comes from
+---what was written down when the belt was first seen. Every ordinary removal has already
+---dropped its entry by now, so anything still in the table went without a word.
+---@param event EventData.on_object_destroyed
+local function onObjectDestroyed(event)
+  if event.type ~= defines.target_type.entity then return end
+  local all = storage.belt_positions
+  if all == nil then return end
+  local unit_number = event.useful_id
+  if unit_number == 0 then return end
+  for surface_index, here in pairs(all) do
+    local packed = here[unit_number]
+    if packed ~= nil then
+      here[unit_number] = nil
+      cleartermbelt(unit_number)
+      -- The same look the remote interface offers for exactly this case: the tile it stood
+      -- on and the belts beside it, which are the ones whose answer its going away changes.
+      -- Named by index rather than handed the surface itself, which is what surface_named
+      -- takes and what the interface has always been given.
+      refreshPosition(unpacked_position(packed), surface_index)
+      return
+    end
+  end
+end
+
+script.on_event(defines.events.on_object_destroyed, onObjectDestroyed)
 
 -- The engine raises this one itself, from the created_effect that data-final-fixes puts on
 -- every belt and loader prototype, whatever built the belt and whether or not that thing

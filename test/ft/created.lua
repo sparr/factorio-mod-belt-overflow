@@ -319,6 +319,86 @@ describe("a belt a construction robot builds", function()
   end)
 end)
 
+describe("a belt destroyed without a word", function()
+  -- The other half. A created_effect reports a belt appearing and says nothing about one
+  -- going away, so this is register_on_object_destroyed instead: the mod writes down where
+  -- every belt it has seen stands, and the engine tells it when one of them is gone.
+  --
+  -- Counted in ticks like everything else here. The arena is small enough that the
+  -- background reading finds these by itself within about five ticks, so a test that merely
+  -- waits proves nothing at all.
+
+  ---A line with somewhere to go: the first belt is not a dead end until the second goes.
+  ---@return LuaEntity feeding
+  ---@return LuaEntity gate
+  local function line_with_a_gate()
+    local feeding = conjure("transport-belt", 0, 0, E)
+    local gate = conjure("transport-belt", 1, 0, E)
+    for n = 2, 8 do conjure("transport-belt", n, 0, E) end
+    return feeding, gate
+  end
+
+  it("leaves the belt behind it watched, on the tick after it goes", function()
+    local feeding, gate = line_with_a_gate()
+    local gone_on, watched_on
+    after_ticks(2, function()
+      assert.is_false(watched(feeding),
+        "the belt had nowhere to go before anything was destroyed")
+      gate.destroy()
+      gone_on = 2
+    end)
+    for n = 3, 40 do
+      after_ticks(n, function()
+        if watched_on == nil and watched(feeding) then watched_on = n end
+      end)
+    end
+    after_ticks(41, function()
+      assert.is_not_nil(watched_on,
+        "the belt left with nowhere to go was never watched at all")
+      assert.is_true(watched_on - gone_on <= 2,
+        ("destroyed on tick %d and not watched until %d, %d ticks later: that is the "
+          .. "background reading finding it rather than anything hearing it destroyed")
+          :format(gone_on, watched_on, watched_on - gone_on))
+    end)
+  end)
+
+  it("is let go of itself, rather than remembered as a dead end", function()
+    local dead_end = conjure("transport-belt", 0, 6, E)
+    local unit_number
+    after_ticks(1, function()
+      assert.is_true(watched(dead_end), "it was never watched, so this proves nothing")
+      unit_number = dead_end.unit_number
+      dead_end.destroy()
+    end)
+    after_ticks(4, function()
+      assert.is_nil(storage.terminal_belts[unit_number],
+        "the mod is still watching a belt that no longer exists")
+    end)
+  end)
+
+  it("does not have its neighbourhood read twice when it was mined", function()
+    -- An ordinary removal is reported while the belt is still there and is dealt with then.
+    -- The destruction notice arrives for it a tick later anyway, since the registration
+    -- cannot be cancelled, and this is the entry that stops it doing the work again.
+    local feeding, gate = line_with_a_gate()
+    world.stand_at(1, 3)
+    after_ticks(2, function()
+      assert.is_false(watched(feeding), "the fixture settled into the wrong state")
+      local unit_number = gate.unit_number
+      assert.is_true(world.player().mine_entity(gate, true), "it would not be mined")
+      assert.is_true(watched(feeding),
+        "mining was not heard at once, which is what the pre-mined events are for")
+      local remembered = false
+      for _, here in pairs(storage.belt_positions or {}) do
+        if here[unit_number] ~= nil then remembered = true end
+      end
+      assert.is_false(remembered,
+        "the mined belt is still written down, so its destruction notice will re-read a "
+        .. "neighbourhood that has already been read")
+    end)
+  end)
+end)
+
 describe("a loader itself", function()
   it("is never watched, whatever is or is not in front of it", function()
     -- The mod has no opinion about loaders and must not acquire one by accident. A loader

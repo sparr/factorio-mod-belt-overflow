@@ -45,6 +45,23 @@ describe("being told about one spot", function()
       "the belt left with nowhere to go was not found")
   end)
 
+  it("takes the surface itself, and not only its name", function()
+    -- The signature has always invited a LuaSurface and this brought the game down when it
+    -- was given one: a LuaSurface is not a table as far as type() is concerned, so it fell
+    -- through to indexing game.surfaces with the surface. Nothing caught it because every
+    -- test here named its surface with a string, and the mod's own call named an index.
+    local elsewhere = world.elsewhere()
+    local dead_end = elsewhere.create_entity{ name = "transport-belt",
+      position = world.at(0, 28), direction = E, force = "player" }
+    assert.is_true(remote.call("belt-overflow", "refreshPosition", world.at(0, 28),
+      elsewhere))
+    assert.is_not_nil(storage.terminal_belts[dead_end.unit_number],
+      "a spot named by the surface itself was not looked at")
+    -- and a table that is not a surface at all answers no rather than raising
+    assert.is_false(remote.call("belt-overflow", "refreshPosition", world.at(0, 28),
+      { x = 1, y = 2 }))
+  end)
+
   it("takes a surface, and says so when there is none", function()
     local elsewhere = world.elsewhere()
     local dead_end = elsewhere.create_entity{ name = "transport-belt",
@@ -81,9 +98,10 @@ describe("being told by the custom event instead", function()
   -- write into its own source: nothing has to be fetched from this mod first, and more than
   -- one mod may listen.
   --
-  -- These go through a silently destroyed belt rather than a silently built one, because a
-  -- belt built without a word is heard by the created_effect now and would be found a tick
-  -- later whatever these did. A belt destroyed without a word is still nobody's news.
+  -- The belt is destroyed and the event raised in the same tick, before anything else could
+  -- have acted: a belt built without a word is heard by the created_effect on the next tick,
+  -- and one destroyed without a word by the destruction notice at the end of this one, so
+  -- asking in between is what leaves only the raised event to have done the work.
   it("finds the belt behind one that has gone", function()
     local feeding = conjure(0, 16)
     conjure(1, 16)

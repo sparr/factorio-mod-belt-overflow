@@ -10,14 +10,15 @@ read the whole map in the background instead, a slice a tick, forever. On a real
 costs a fixed 64 units of work every tick of the game's life and takes about 28 seconds to
 come round.
 
-**The building half is now heard, and is built.** The mod puts a `created_effect` on every
-belt and loader prototype, which raises a custom event of its own whatever built the belt and
-whether or not that thing raised anything itself. What follows is the evidence for it, what
-was built, and -- at the end -- an honest account of what the background reading is still
-there for, because it is still there.
+**Both halves are now built.** The mod puts a `created_effect` on every belt and loader
+prototype, which raises a custom event of its own whatever built the belt and whether or not
+that thing raised anything itself; and it writes down where every belt it has seen stands and
+asks the engine to say when one of them goes. What follows is the evidence for both, what was
+built, and -- at the end -- an honest account of what the background reading is still there
+for, because it is still there.
 
-The short of it: **creation is heard exactly, removal can be heard exactly but is not yet,
-and neither needs the mod that did it to cooperate.** What is left over -- a circuit
+The short of it: **creation and removal are both heard exactly, and neither needs the mod
+that did it to cooperate.** What is left over -- a circuit
 condition set by script, a belt turned by script, a linked pair joined by script -- has no
 signal of any kind behind it, and for those a background reading is the only cure there is.
 
@@ -169,11 +170,20 @@ nothing else: no position, no surface, and no way to ask, because the `LuaEntity
 Re-reading the belts around where it stood -- which is the entire point -- means having
 written down where it stood at the time we registered it.
 
-That is the real price of this half, and it is a table of every belt on the map. On the save
-measured below that is 66,981 entries. Packed as one integer per belt, surface and position
-folded together, it is a number-to-number table of that size in `storage`, which is not free
-but is small next to a save that is already 47MB. It has not been measured, and it should be
-before this is built.
+That is the real price of this half, and it is a table of every belt on the map: 66,981
+entries on the save measured below. It is no longer an estimate. `test/probe/size.sh` makes
+three saves carrying the same ten thousand belts and differing only in what is remembered
+about them, so each cost comes out on its own:
+
+```
+belts        1123635 bytes
+register     1202716 bytes
+remember     1321422 bytes
+```
+
+About 8 bytes a belt for the registration and 12 for the position, zipped, which across a real
+Space Age save is some 1.3MB against a file already 47MB. That is what unblocked this half,
+and it is built.
 
 It pays for itself twice, though: a table of every belt the mod knows about is also something
 it can walk directly, which is a cheaper thing to walk than every chunk of every surface.
@@ -308,12 +318,23 @@ heard by us alone.
    allows, while a roboport whose energy is set by hand and which is on no electric network
    at all reports low power for ever.
 
-   Removal events are all still listened to. A `created_effect` says nothing about a belt
-   going away, and `register_on_object_destroyed` is not in yet.
+   The removal events are all still listened to, and they are not redundant: they report a
+   belt while it is still standing, which is when its neighbourhood can be read cheaply.
 7. `complain_if_deaf` reads `created_effect` back off the prototypes at startup and writes a
    line to the log naming any belt or loader prototype that no longer carries ours. Appending
    protects against a mod that appends; nothing protects against one that assigns over the
    whole field, and the failure is otherwise completely silent.
+8. **The removal half.** `remember` writes a belt's packed position into
+   `storage.belt_positions`, keyed by surface then by unit number, and registers it with
+   `register_on_object_destroyed`. It is called for every belt `check_and_update_entity`
+   judges -- which is how the ones already standing when the mod arrived are picked up, since
+   `refreshData` walks all of them -- and again in the drain, which is the only place a loader
+   is ever seen.
+
+   `onObjectDestroyed` looks the number up, drops it, forgets any watch on it, and re-reads
+   the spot it stood on. Every ordinary removal has already dropped its own entry through
+   `forget`, so anything still in the table when the notice arrives went without a word, and
+   a belt that was mined does not have its neighbourhood read a second time.
 
 One consequence worth stating, because it is a behaviour change rather than an
 implementation detail: a belt a player builds by hand is now judged on the following tick
@@ -406,28 +427,6 @@ background reading underneath both.
 It is still there, and it should stay. Four things can still put the registry out of date, in
 rough order of how likely they are to happen on somebody's map.
 
-### A belt destroyed without `raise_destroy`
-
-**The one that matters.** Mods call `destroy()` far more often than they turn belts by script,
-and the effect is the worse direction: the belt behind goes on believing it has somewhere to
-go, so it backs up in silence and sheds nothing. Everything else about removal is heard --
-a player mining, a robot mining, a platform mining, a belt dying -- so this is specifically
-the silent script case.
-
-`register_on_object_destroyed` closes it, and is measured working: silent `destroy()`, fast
-replace, mining and a surface deleted underneath all reported, same tick or the next, with
-`useful_id` equal to the `unit_number`. It was not built, for one reason. The event carries a
-number and nothing else, and the entity is invalid by the time it arrives, so there is no way
-to ask where it stood -- and re-reading the belts around where it stood is the entire point.
-Closing it means remembering the position of every belt the mod knows about, which is 66,981
-entries on the Space Age save in `test/probe/census.sh`. Packed as one integer per belt that
-is a number-to-number table of that size in every save.
-
-That cost is an estimate and not a measurement, which is the honest reason it is not built
-yet. It would pay for itself twice if it were: a table of every belt is also a cheaper thing
-for the background reading to walk than 38,903 chunks and 66,981 `find_entities_filtered`
-hits.
-
 ### A belt put under circuit control by script
 
 No signal exists, at any cadence, for a wire being connected or a control behaviour changing.
@@ -460,13 +459,25 @@ unconditionally. It is to register them only for the prototypes `complain_if_dea
 else. The decision has to be made where the handlers are registered rather than in `on_init`,
 because event registrations do not survive into a session that merely loads a save.
 
-### So the cadence should not change yet
+### So the cadence could change now
 
-The tempting conclusion from all this is to slow the background reading down, since three of
-the four residuals are rare. That would be the wrong move while the destroy gap is open,
-because the destroy gap is the common one and the reading is the only thing covering it.
-**Close the removal half first, then lengthen the cycle.** Doing it in the other order trades
-a cost nobody notices for a wrong answer somebody does.
+The reason not to slow the background reading down was the destroy gap: it was the common one
+and the reading was the only thing covering it. That is closed, and what is left -- a circuit
+condition set by script, a belt turned by script, a linked pair joined, a prototype whose
+trigger another mod has overwritten -- is genuinely rare. A longer cycle costs those a slower
+answer and costs nothing else.
+
+The change itself is one number, `RESCAN_BUDGET`, and it has deliberately not been made here.
+Lowering it from 64 to 16 would quarter what the reading costs every tick and take the cycle
+on the measured save from 1,654 ticks to about 6,600, which is a minute and a half. Whether
+that trade is the right one is a judgement about how long a belt wired to a circuit may sit
+unnoticed, not something the measurements settle, and it does not belong in the same change as
+a correctness fix.
+
+One thing to keep with it if it is made: the reading now has a cheaper thing to walk than it
+did. `storage.belt_positions` holds every belt the mod has seen, so a cycle could step through
+66,981 table entries instead of 38,903 chunks and 66,981 `find_entities_filtered` hits. That
+is the second way the position table pays for itself.
 
 Two things also worth writing down about what is *not* a failure mode:
 
@@ -479,8 +490,11 @@ Two things also worth writing down about what is *not* a failure mode:
 
 ## What is still unmeasured
 
-- **The size of a position table in a real save**, which is what the removal half turns on.
-  Build a copy of a big save with the table in it and compare file sizes.
+- ~~The size of a position table in a real save.~~ Measured, in `test/probe/size.sh`: three
+  saves carrying the same ten thousand belts and differing only in what is remembered about
+  them. The registration costs about 8 bytes a belt zipped and the position about 12, so some
+  1.3MB across the 66,981 belt-likes of a real Space Age save, against a file already 47MB.
+  That is what unblocked the removal half.
 - **What a very large build costs.** The trigger is one Lua call per belt created, the same
   order as the `on_built_entity` handler the mod already runs, and the drain is bounded -- but
   a thousand-belt blueprint revived by bots in a few ticks has not been timed.

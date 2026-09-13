@@ -24,8 +24,9 @@ The whole map is also read outright when the mod is added to a save and when the
 a mod version changes, and a mod that does something the events do not describe — wires a
 belt to a circuit, or turns one by script — can put this mod straight at once rather than
 waiting out the minute, by naming the spot or the chunk it changed. The README says how.
-Building a belt silently is no longer on that list: the engine reports that of its own
-accord, through a `created_effect` on the belt prototypes, and no cooperation is wanted.
+Building and destroying a belt silently are no longer on that list: the engine reports both
+of its own accord, through a `created_effect` on the belt prototypes and a destruction notice
+on every belt the mod has seen, and no cooperation is wanted for either.
 
 ## Delays, by design
 
@@ -75,28 +76,6 @@ is kept, so the reading that does happen acts on the whole stretch.
 **Duration:** never longer than the delay above.
 
 ## The registry not hearing
-
-### A script that destroys a belt without saying so
-
-**Trigger:** another mod calling `destroy` without `raise_destroy`.
-
-**Effect:** the belt behind it goes on believing it still has somewhere to go, so it backs up
-in silence and nothing is shed.
-
-**Duration:** until something else changes nearby, or the background reading of the map
-reaches that chunk, whichever comes first. Three tests in `lifecycle.lua` cover it and wait
-for the reading rather than for an event.
-
-**Only destruction.** A belt *built* without a word is heard now, within a tick, by the
-`created_effect` the mod puts on the belt prototypes. That trigger belongs to the prototype
-rather than to whoever calls `create_entity`, so the engine fires it whatever built the belt
-and whatever that thing chose to raise. `test/ft/created.lua` counts that in ticks.
-
-**Would close it:** `register_on_object_destroyed`, which is the destruction half of the same
-idea and equally impossible to refuse. Its price is that the event carries a number and no
-position -- the entity is gone by the time it arrives -- so the mod would have to remember
-where every belt it knows about stands, which on a real Space Age save is some sixty-seven
-thousand entries. `doc/hearing-without-being-told.md` sets out what that would cost.
 
 ### A belt becoming controlled by a circuit
 

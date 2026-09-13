@@ -31,6 +31,8 @@ Version: 2.1.2
     - Fixed an overflow that landed on a belt further off than the one it was aimed at being put back on the belt it came from as well, making a second copy of it
     - Fixed a belt another mod builds without announcing it being left unwatched until the mod next read that part of the map, which was half a minute on a large save. The game itself now reports every belt as it appears, whatever built it
     - Fixed a loader being built or taken away never being heard at all, by a player as much as by a script, which left a belt beside it thought to be flowing when it had in fact become a side load
+    - Fixed a belt another mod destroys without announcing it leaving the belt behind it backed up in silence until the mod next read that part of the map. The game now reports every belt going away, whatever removed it
+    - Fixed the game crashing when another mod passed a surface, rather than its name or index, to the refreshPosition or refreshChunk interface this mod offers
   Info:
     - A belt that a circuit may switch off is noticed when its window is closed, when settings are pasted onto it, or when a blueprint is stamped over it. Nothing in the game reports a wire being connected at all, so a belt wired up with none of those happening waits for the mod to read that part of the map again
     - A circuit condition stops the one belt it is wired to, not the run it stands in

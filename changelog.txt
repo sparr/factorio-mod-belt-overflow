@@ -9,6 +9,7 @@ Version: 2.1.2
     - A belt is looked at as often as it needs to be for what comes off it to be right, worked out from how fast it carries things, rather than on one beat for every belt
     - Removed the setting for how often belts are checked. How often a belt is looked at decides how much comes off it, so a slower setting quietly took away overflow that was due rather than saving work harmlessly. A setting may return as a share of a tick the mod may spend, which is a different promise
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
+    - Overflow that lands on the empty lane beside the belt stays there rather than being shed straight off again, until the factory itself puts something on that lane or the lane fills to the brim with the line behind it waiting
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - Overflowing items can be made to gather into a pile rather than scattering one by one, which fills the ground beside a belt up more slowly. Off unless you ask for it
     - An overflow that nothing at all will take is lost rather than kept on the belt. This needs the reach setting turned down by hand and then water or a hole in every direction within it; with the setting left alone there is always somewhere for it to go
@@ -26,6 +27,8 @@ Version: 2.1.2
     - Fixed a belt held still by a circuit condition never overflowing: the belts feeding it now spill, while the one that was switched off keeps what it is carrying
     - Fixed a belt on a space platform staying jammed for good when the floor around it was built up, which put the overflow straight back where it came from
     - Fixed an overflow counting as dealt with when the only room the game could find for it was the belt it had just come off
+    - Fixed a belt fed at full rate stuttering every second or so, with what comes off it taken from further and further back up the line. Overflow landing on the empty lane beside the belt was read as the belt handing itself its own item back
+    - Fixed the last stack on a belt that goes nowhere standing at the end for ever while the stack behind it was shed over and over. A belt with nothing at all ahead of it now sheds that one too, while a belt with something waiting at the end still keeps it for them
     - Fixed a dead end staying full for good once what came off it was being taken from the belt behind. The overflow landed back on that same belt, in the gap the mod had just made on it, and nothing noticed, so one belt handed the same item round and round while the dead end in front was never emptied
     - Fixed a belt handing over to a slower one taking about half of what the slower belt should have been given, rather than only the surplus. Whatever is at the end of a line now gets everything it would have had with this mod switched off
     - Fixed a belt feeding a loader making items out of nothing: what came off it went onto the loader and was put back on the belt as well

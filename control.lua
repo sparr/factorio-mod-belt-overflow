@@ -163,8 +163,14 @@ end
 ---hands over to what. The exception is a pair -- an underground entrance and its exit, a
 ---linked belt and its partner -- which is not a matter of which tiles touch and has a
 ---property of its own.
+---Also says whether anything lies downstream at all, which is a different question from
+---whether this belt is a dead end. A belt handing over to a slower one, to a loader, or to
+---a belt a circuit may stop is a dead end with somebody waiting at the end of it; a belt
+---with nothing ahead of it whatever has nobody to wait for. What the front item of a lane
+---is for depends on which of those it is, so the answer travels with the lines.
 ---@param args check_and_update_entity_param
 ---@return integer[] lines Indices of the terminal belt lines
+---@return boolean alone Whether nothing whatever lies downstream
 local function terminal_belt_lines(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
@@ -177,14 +183,14 @@ local function terminal_belt_lines(args)
       return NO_LINES
     end
     -- an entrance with nowhere to surface is a dead end, buried lanes and all
-    return {1, 2, 3, 4}
+    return {1, 2, 3, 4}, true
   end
   if entity_type == "linked-belt" and entity.linked_belt_type == "input" then
     local partner = entity.linked_belt_neighbour
     if partner and partner ~= entity_to_ignore and partner.type ~= "entity-ghost" then
       return NO_LINES
     end
-    return {1, 2}
+    return {1, 2}, true
   end
 
   local outputs = (entity.belt_neighbours or {}).outputs or {}
@@ -201,10 +207,10 @@ local function terminal_belt_lines(args)
     -- halves feed it, so two of them means both halves have somewhere to go. It is all or
     -- nothing because a splitter balances: whatever backs up on one side is shortly
     -- backing up on both.
-    if ways_out < 2 then return {5, 6, 7, 8} end
+    if ways_out < 2 then return {5, 6, 7, 8}, #outputs == 0 end
     return NO_LINES
   end
-  if ways_out == 0 then return {1, 2} end
+  if ways_out == 0 then return {1, 2}, #outputs == 0 end
   return NO_LINES
 end
 
@@ -264,29 +270,22 @@ end
 local LANES = {["transport-belt"]=2, ["underground-belt"]=4, ["linked-belt"]=2,
                ["splitter"]=8}
 
----Everything riding on this entity, across every lane it has.
----
----Asked of the whole entity rather than of the one lane an item came off, because where
----spilling puts an item back is the engine's choice and it is quite happy to use the other
----lane of the same belt. Reading one lane, that looks like the item having gone somewhere
----else, and putting it back then makes a second one.
----@param entity BeltLikeEntity
----@return integer
-local function items_on(entity)
-  local total = 0
-  for line = 1, LANES[entity.type] or 2 do
-    total = total + entity.get_transport_line(line).get_item_count()
-  end
-  return total
-end
 
----Everything riding on the belts a spill from this reading could come straight back onto.
+---Everything riding on the one lane a spill from this reading could come straight back onto.
 ---
 ---Two belts, not one, once the hand has moved back up the line: the dead end the item is
 ---aimed past, and the belt the item was just taken from. Spilling looks outward for
 ---somewhere with room, and the room it finds first can be the very gap this reading has
 ---this moment made on the belt behind -- so one belt takes the item off and puts it back,
 ---round and round, while the dead end in front is never emptied at all.
+---
+---One lane of each, and not the whole belt. The sibling lane of a dead end is a dead end
+---in its own right, with its own room and its own reading, so an item landing there has
+---not come back to the jam at all -- it has been handed to the lane next door, which will
+---shed it in its own time. Counting both lanes called every one of those a return and
+---walked the hand back up the line for it, and since the ground beside a busy dead end
+---fills up in seconds, that is a line whose hand is forever marching backwards. It shows
+---as a stutter every few seconds on an express belt fed at full rate.
 ---
 ---Measured on a megabase: an underground entrance on Aquilo with both lanes full, the hand
 ---parked one belt back, and 148 spills in a row landing on that same belt a tile away.
@@ -302,10 +301,10 @@ end
 ---@param entity BeltLikeEntity the belt the item is aimed past
 ---@param source BeltLikeEntity? the belt it was taken from, when that is another belt
 ---@return integer
-local function items_on_either(entity, source)
-  local total = items_on(entity)
+local function items_on_either(entity, entity_line, source, source_line)
+  local total = entity.get_transport_line(entity_line).get_item_count()
   if source and source ~= entity and source.valid then
-    total = total + items_on(source)
+    total = total + source.get_transport_line(source_line).get_item_count()
   end
   return total
 end
@@ -494,6 +493,19 @@ local QUIET_CAP = 60
 --- a tile in that time, so anything under this is the same item in the same place.
 local NOT_MOVED = 0.001
 
+--- How long after something else took the front of a lane this mod still leaves the front
+--- alone.
+---
+--- The front item of a lane is the one whatever waits at the end is about to be handed, so
+--- taking it costs that end the whole length the next one has to slide up. Where there is
+--- nothing at the end at all that costs nobody anything, and holding it means a dead end
+--- keeps one stack for ever. Telling those apart takes both a look at the map and a look at
+--- what has happened: nothing downstream in belt_neighbours, and nothing having taken the
+--- front of this lane within this window. An inserter or a mining drill unloading the end
+--- of a line is invisible to the first test and plain to the second, and this is long
+--- enough to cover the slowest of them between swings.
+local HANDED_WINDOW = 600
+
 ---Look at one watched belt, if it is time to, and shed a stack if it is stuck.
 ---
 ---Being time to is decided here rather than by the caller, because it is the same answer
@@ -619,11 +631,68 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       -- that something is not getting on.
       local carrying = tl.get_item_count()
       if carrying > 0 then carrying_anything = true end
+      -- A lane holding nothing but what this mod put on it.
+      --
+      -- Once the ground beside a dead end fills up, spilling finds the nearest room on the
+      -- belt itself, and on a belt carrying one thing that is the empty lane beside it.
+      -- That lane is a dead end too, so the reading would shed it straight back onto the
+      -- ground, which is a lane handing the same stacks round in a circle. It is allowed to
+      -- fill instead: what is held here is a high water mark of what this mod put there, and
+      -- the lane is left alone until it holds more than that, which only the belt behind can
+      -- arrange. Real production arriving on the lane unlocks it; the mod's own leavings
+      -- never do.
+      local seeded = source == entity and terminal_belt.seeded
+        and terminal_belt.seeded[line] or nil
+      if seeded then
+        local held_name = terminal_belt.seeded_name and terminal_belt.seeded_name[line]
+        local wanted = carrying > seeded
+        if not wanted and held_name then
+          -- Anything on the lane that is not what was put there came from the factory,
+          -- which is the plainest statement there is that the lane is wanted again. It
+          -- catches what the count cannot: a lane already filled to the brim has no room
+          -- to grow into, so the mark alone would hold it for ever.
+          wanted = carrying > tl.get_item_count(held_name)
+          if not wanted and carrying == seeded then
+            -- A lane with no room left is a different thing from a lane quietly holding a
+            -- few stacks. Once something is standing at the very end of the belt behind,
+            -- unable to get on, this lane has stopped being somewhere to put things and
+            -- become a jam backing the line up -- which is the one thing this mod exists to
+            -- relieve, whoever put the items there. Without this a lane filled to the brim
+            -- would be held for ever and the line behind it would wait for ever with it.
+            local back = belt_behind(entity)
+            if back and back.valid then
+              local queued = back.get_transport_line(math.min(line, LANES[back.type] or 2))
+                .get_detailed_contents()[1]
+              wanted = queued ~= nil and queued.position <= NOT_MOVED
+            end
+          end
+        end
+        if wanted then
+          terminal_belt.seeded[line] = nil
+          if terminal_belt.seeded_name then terminal_belt.seeded_name[line] = nil end
+          seeded = nil
+        elseif carrying < seeded then
+          terminal_belt.seeded[line] = carrying
+          seeded = carrying
+        end
+      end
       local detailed = carrying > 0 and tl.get_detailed_contents() or nil
       local front = detailed and detailed[1]
       local was = terminal_belt.heads[line]
       terminal_belt.expect = terminal_belt.expect or {}
       local expected = terminal_belt.expect[line]
+      -- When something other than this mod last took the front of this lane. An inserter,
+      -- a mining drill or a player emptying the end of a line shows here and nowhere else:
+      -- the front item is gone and what has taken its place is further from the end than it
+      -- was, which is the same reading that says the belt is working. Started at the first
+      -- sighting rather than left empty, so a lane nobody has watched yet is treated as one
+      -- somebody may still be waiting at.
+      terminal_belt.handed = terminal_belt.handed or {}
+      if terminal_belt.handed[line] == nil then terminal_belt.handed[line] = tick end
+      if front and was and expected and front.unique_id ~= expected
+          and front.position >= was - NOT_MOVED then
+        terminal_belt.handed[line] = tick
+      end
       local speed = terminal_belt.speed
       if source ~= entity then speed = belt_speed_of(source) end
       -- How long it actually is since this belt was last looked at, rather than how
@@ -683,7 +752,7 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       local slowed = crept ~= nil and crept < (since * speed) - NOT_MOVED
       -- A front item that is gone is a front item that got away, which is the one answer
       -- that says plainly that this join is passing things, so nothing is taken for it.
-      local held_up = stopped or (slowed and packed)
+      local held_up = (stopped or (slowed and packed)) and not seeded
 
       --- what will be at the front once this reading has done whatever it does
       local next_front = front
@@ -702,8 +771,25 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
         --
         -- A lane with only one thing on it has no behind, and that one thing is going
         -- nowhere, so it goes.
-        local index = second and 2 or 1
-        next_front = second and front or detailed[2]
+        -- Whether the front of the lane goes too, or is left for whoever is waiting.
+        --
+        -- A lane with only one thing on it has no behind, and that one thing is going
+        -- nowhere, so it goes whatever else is true. Beyond that it is a question of what
+        -- lies ahead. A belt handing over to a slower one, to a loader, or to a belt a
+        -- circuit has stopped has somebody at the end who will take the front item, and
+        -- taking it first costs them the whole length the next one has to slide up. A belt
+        -- with nothing ahead of it at all has nobody, and holding the front there means a
+        -- dead end fed for ever keeps one stack for ever while the one behind it is shed
+        -- over and over -- which is what a player sees as a stack welded to the end of the
+        -- belt. The map says whether anything is ahead; the readings say whether anything
+        -- the map cannot see, an inserter or a drill, has taken from this lane lately.
+        local take_front = second == nil
+        if not take_front and terminal_belt.alone then
+          local handed = terminal_belt.handed[line]
+          take_front = handed == nil or (tick - handed) > HANDED_WINDOW
+        end
+        local index = take_front and 1 or 2
+        next_front = take_front and second or front
         -- The whole stack comes off, not one item out of it. A belt with stacking
         -- researched carries several items in one stack, and it is the stack that is
         -- riding the belt; dropping it whole also leaves fewer things lying about for
@@ -826,7 +912,18 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
               -- is how a belt on a crowded space platform went round this loop for
               -- ever without ever losing an item.
               local returned = false
-              local before_anywhere = items_on_either(entity, source)
+              local before_anywhere = items_on_either(entity, line, source, source_line)
+              -- What the other lanes of this belt were carrying before the spill, so that
+              -- one of them catching the item can be told from the ground taking it. Only
+              -- this belt's own lanes: the belts further back are not watched, so nothing
+              -- would ever read what landed on them.
+              local siblings
+              for _, other in ipairs(terminal_belt.lines) do
+                if other ~= line then
+                  siblings = siblings or {}
+                  siblings[other] = entity.get_transport_line(other).get_item_count()
+                end
+              end
               if not placed then
                 local before = before_anywhere
                 local made = entity.surface.spill_item_stack{
@@ -841,7 +938,18 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                   terminal_belt.piles[line] = made[1]
                   landed_at = made[1].position
                 end
-                returned = items_on_either(entity, source) > before
+                returned = items_on_either(entity, line, source, source_line) > before
+                if siblings then
+                  for other, had in pairs(siblings) do
+                    local holds = entity.get_transport_line(other).get_item_count()
+                    if holds > had then
+                      terminal_belt.seeded = terminal_belt.seeded or {}
+                      terminal_belt.seeded[other] = holds
+                      terminal_belt.seeded_name = terminal_belt.seeded_name or {}
+                      terminal_belt.seeded_name[other] = item_name
+                    end
+                  end
+                end
                 -- An empty answer is taken to mean a belt is carrying it away.
                 --
                 -- Spilling makes an entity for what lands on the ground and nothing at
@@ -1081,18 +1189,20 @@ local function check_and_update_entity(args)
     -- when it arrived get remembered: refreshData walks all of them, and so in time does the
     -- background reading.
     remember(entity)
-    local t = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
+    local t, alone = terminal_belt_lines{entity=entity,entity_to_ignore=entity_to_ignore}
     local unit_number = entity.unit_number--[[@as uint]]
     if #t>0 then
       local record = storage.terminal_belts[unit_number]
       if record then
         record.entity = entity
         record.lines = t
+        record.alone = alone or nil
         if not record.indicator then record.indicator = create_indicator(entity) end
       else
         storage.terminal_belts[unit_number] = {
           entity = entity,
           lines = t,
+          alone = alone or nil,
           indicator = create_indicator(entity),
         }
         -- Onto the short list at once. The rolling look only reaches it when the list is
@@ -1745,6 +1855,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.piles",
     "test.ft.interface",
     "test.ft.stacking",
+    "test.ft.lanes",
     "test.ft.wrapped",
     "test.ft.platforms",
     "test.ft.rolling",

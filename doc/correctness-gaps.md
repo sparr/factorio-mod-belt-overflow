@@ -117,6 +117,30 @@ dial, and this is what turning it would buy.
 **Deliberate.** It is what makes the cost of watching a map depend on how often the list may
 be walked rather than on how long the list is.
 
+### The stack at the end of a belt that goes nowhere waits ten seconds to be shed
+
+**Trigger:** a lane whose belt has nothing whatever downstream, whose front stack has just
+come to a stand.
+
+**Effect:** the stack at the very end is left alone for ten seconds after the last time
+anything else took from that lane. Everything behind it is shed as usual throughout, so
+this is one stack held, not a belt left full.
+
+**Why:** the front stack is the one whoever waits at the end is about to be handed, and
+taking it first costs them the whole length the next one has to slide up. `belt_neighbours`
+says whether a belt, a loader or a splitter is waiting, and that is enough for all of them
+-- but an inserter or a mining drill unloading the end of a line appears in no such list
+and can only be seen taking. So the map is asked first, and where it says nobody is there
+the readings are asked as well: ten seconds with nothing taken is what stands for nobody.
+
+**Duration:** ten seconds, once, and only on a belt where the map already says nothing is
+ahead.
+
+**Residue:** something that unloads the end of a lane less often than once every ten
+seconds can lose the stack it was about to take to an overflow. Nothing is lost by it --
+the stack is on the ground beside the belt -- and the next reading holds the new front
+again as soon as one pickup is seen.
+
 ### A reading is put off while the front item still has ground to cover
 
 **Trigger:** every watched lane's front item is far enough from the end that the belt could

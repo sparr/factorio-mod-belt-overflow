@@ -933,7 +933,21 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                   position = spill_pos,
                   stack = itemstack,
                   enable_looted = false,
-                  allow_belts = true,
+                  -- Landing on a belt is the point of this while overflow gathers into
+                  -- piles: the pile is topped up in place so spilling is rare, and an
+                  -- overflow a passing belt carries off is havoc worth having. Dropping
+                  -- items one at a time is another matter. Every stack that comes off has
+                  -- to be spilled, single items fill the ground beside the belt within
+                  -- seconds, and the nearest room left is then the gap this very reading
+                  -- has just made on the belt -- so the item comes straight back, the hand
+                  -- walks away up the line, and the belt runs in a visible stutter at a
+                  -- fraction of its rate. Measured on an express dead end fed at full rate:
+                  -- 0.36 items a tick against 1.30 with piles, and 1.30 again once the belt
+                  -- is no longer somewhere an item may be put. So while items are dropped
+                  -- separately they go on the ground and nowhere else, which costs nothing
+                  -- measurable: a lake fixture with the reach turned down to two tiles ran
+                  -- 2,500 ticks without losing an item.
+                  allow_belts = spill_stacks,
                   drop_full_stack = spill_stacks,
                   max_radius = spill_reach,
                 }

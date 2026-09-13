@@ -3,7 +3,7 @@ Version: 2.1.2
   Features:
     - Another mod can now tell this one that a single spot or a single chunk has changed, rather than asking for every belt on every surface to be looked at again, either by remote call or by raising belt-overflow-changed
     - Added a setting for how far an overflowing item may be carried to find somewhere it fits, which is as far as it takes unless you say otherwise
-    - Added a setting for whether what comes off a belt gathers into a stack on the ground or lies there an item at a time
+    - Added a setting for whether what comes off a belt gathers into a stack on the ground or lies there an item at a time. Items dropped separately go on the ground and nowhere else, which is what keeps a belt running at full rate while they do
   Changes:
     - A belt overflows when whatever is at the end of it is not getting on as fast as the belt could carry it, rather than when it has filled up. A dead end sheds its first item instead of holding four, and how much a lane holds no longer comes into it, which matters most where belt stacking is researched and a lane holds four times as much
     - A belt held up rather than stopped overflows too: a fast belt handing over to a slow one is carrying a third of what it could, and that now shows as plainly as a belt with nothing ahead of it at all. What comes off is the surplus and no more, so whatever is at the end of the line still gets everything it can take

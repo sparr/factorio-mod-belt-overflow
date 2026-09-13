@@ -1078,26 +1078,14 @@ local function check_and_update_entity(args)
   end
 end
 
---- How much re-reading of the map is done in a tick. A chunk looked at counts one, and so
---- does every belt found in it, because looking a belt over is most of what this costs and
---- a chunk in the middle of a factory holds a great many more than a chunk of forest does.
+--- How many belts are looked over again in a tick. One each, since that is all the reading
+--- does now: the ground is not searched for them any more, so there is nothing else to count.
 ---
 --- A fixed amount of work a tick means the cost does not depend on the map at all. What
 --- varies instead is how long the reading takes to come round -- about a minute on a large
 --- map, moments on a small one -- and that is the thing that can afford to vary.
 local RESCAN_BUDGET = 64
 
---- Where the background reading of the map has got to, which is deliberately not in
---- storage. The iterator is a game object and storage has to survive being written to a
---- file; keeping every chunk position instead was tens of thousands of numbers in every
---- save on a large map. What is stored is how many chunks into the surface the reading is,
---- which is enough to make the iterator again and wind it forward to the same place.
----
---- Wound forward rather than simply started again, because a save is loaded by a player
---- joining a game everybody else is still playing. Starting afresh would have that player
---- reading different chunks on different ticks from everyone else, and finding a belt a
---- tick sooner or later than they do is enough to put the game out of step.
-local walk
 
 ---The surface to read after the one the state names.
 ---@param state table
@@ -1115,78 +1103,25 @@ local function next_surface(state)
   return first, true
 end
 
----Read a slice of the map again, a different slice each tick.
+---Read a slice of the world again, a different slice each tick.
 ---
----Everything else this mod knows it was told: a belt built, rotated, removed. Some of what
----changes the answer is never announced at all. A script may build or destroy a belt
----without raising anything, and nothing whatsoever is raised when a wire is connected or a
----circuit condition set, so a picture assembled purely from events drifts out of date and
----stays there until something unrelated happens nearby. This walks the map in the
----background and puts it right.
----Read a slice of the map again, a different slice each tick.
----
----Everything else this mod knows it was told: a belt built, rotated, removed. Some of what
+---Everything else this mod knows it was told: a belt built, destroyed, rotated. Some of what
 ---changes the answer is never announced at all. Nothing whatsoever is raised when a wire is
----connected or a circuit condition set, and a script may turn a belt or join a linked pair
----in silence, so a picture assembled purely from what is announced drifts out of date and
----stays there. This walks the world in the background and puts it right.
+---connected or a circuit condition set, and a script may turn a belt or join a linked pair in
+---silence, so a picture assembled purely from what is announced drifts out of date and stays
+---there. This goes back over the belts in the background and puts it right.
 ---
----There are two ways to walk it, and which one is right depends on whether the belts the mod
----knows about are all the belts there are.
-
-local function rescan_chunks()
-  local state = storage.rescan
-  if state == nil then state = { at = 0 } storage.rescan = state end
-
-  local surface = state.surface and game.surfaces[state.surface] or nil
-  if surface == nil or not surface.valid then
-    surface = next_surface(state)
-    if surface == nil then return end
-    state.surface = surface.index
-    state.at = 0
-  end
-
-  -- Made again whenever it is not the one the state describes: after a load, or after the
-  -- surface it was walking went away.
-  if walk == nil or walk.surface ~= state.surface or walk.at ~= state.at then
-    walk = { surface = state.surface, at = 0, iter = surface.get_chunks() }
-    while walk.at < state.at and walk.iter() ~= nil do walk.at = walk.at + 1 end
-    -- and if the surface has shrunk since, carry on from wherever that left off
-    state.at = walk.at
-  end
-
-  local budget = RESCAN_BUDGET
-  local wraps = 0
-  while budget > 0 do
-    local chunk = walk.iter()
-    if chunk == nil then
-      -- that surface is done; on to the next, and round to the first when they run out
-      local wrapped
-      surface, wrapped = next_surface(state)
-      if surface == nil then break end
-      if wrapped then
-        wraps = wraps + 1
-        -- every surface there is holds no chunks at all, so there is nothing to read and
-        -- going round again would only find that out twice
-        if wraps > 1 then break end
-      end
-      state.surface = surface.index
-      state.at = 0
-      walk = { surface = state.surface, at = 0, iter = surface.get_chunks() }
-    else
-      walk.at = walk.at + 1
-      state.at = walk.at
-      budget = budget - 1
-      for _, entity in pairs(surface.find_entities_filtered{
-          area = chunk.area, type = BELT_TYPE_LIST }) do
-        budget = budget - 1
-        check_and_update_entity{ entity = entity --[[@as BeltLikeEntity]] }
-      end
-    end
-  end
-end
-
-local function rescan_belts()
+---Over the belts, and no longer over the map. Every belt the mod has met is written down
+---already, because hearing that one has been destroyed needs its position remembered in
+---advance, so there is nothing to be gained by searching the ground for them again.
+---
+---It follows that a belt the mod has never met is one it never will. That is not a hole in
+---normal play -- refreshData walks every chunk when the mod is added or the mod set changes,
+---and the trigger on the prototypes reports every belt built after that -- but it is a hole
+---if another mod assigns over that trigger rather than adding to it. Belts of such a
+---prototype are reported by nothing and written down by nothing, and this will not find them.
+---complain_if_deaf says so in the log at startup, and that is deliberately all it does.
+function rescan_slice()
   local state = storage.rescan
   if state == nil then state = {} storage.rescan = state end
 
@@ -1240,24 +1175,6 @@ local function rescan_belts()
       end
     end
   end
-end
-
----Read a slice of the world again, a different slice each tick.
----
----Walking what is written down is the cheaper of the two by a wide margin and is what
----normally happens. It can only ever look again at belts the mod has already met, though,
----and that is enough precisely because it meets all of them: refreshData walks every chunk
----when the mod is added or the mod set changes, and the trigger on the prototypes reports
----every belt built after that.
----
----Unless another mod has assigned over that trigger rather than adding to it, which
----complain_if_deaf looks for at startup. Belts of a prototype that has lost it are never
----reported, never written down, and would never be looked at again either -- so when that is
----found, the reading goes back to walking the map, where a belt can be discovered rather than
----merely revisited. It costs what it always cost, and it is the only thing that still can.
-function rescan_slice()
-  if storage.scan_the_whole_map then return rescan_chunks() end
-  return rescan_belts()
 end
 
 ---@class params_entity_removal
@@ -1525,16 +1442,7 @@ end
 ---run over.
 local function complain_if_deaf()
   local missing = created_effect_intact()
-  -- Which of the two background readings is the right one. The cheap one looks again at
-  -- belts the mod has met; only walking the map can meet a belt whose prototype no longer
-  -- reports itself. The two keep their place in the same field and count different things
-  -- with it, so whichever was running is made to start afresh.
-  local deaf = #missing > 0
-  if deaf ~= (storage.scan_the_whole_map or false) then
-    storage.scan_the_whole_map = deaf
-    storage.rescan = nil
-  end
-  if not deaf then return end
+  if #missing == 0 then return end
   log("belt-overflow: another mod has replaced the created_effect on "
     .. #missing .. " belt or loader prototypes rather than adding to it ("
     .. table.concat(missing, ", ", 1, math.min(#missing, 8))

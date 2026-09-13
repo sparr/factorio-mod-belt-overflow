@@ -25,9 +25,11 @@ This mod works out which belts might overflow when it hears a belt built, rotate
 
 **You do not have to raise anything when you build a belt.** The mod puts a `created_effect` on every belt, underground, splitter, linked belt and loader prototype, so the engine tells it whenever one of those is created, whatever created it and whether or not `raise_built` was passed. It hears the belt on the tick it appears and looks it over on the next one. Nothing is asked of you. Raising `script_raised_built` to inform this mod is not merely unnecessary now but has no effect: it listens to no build event at all any more. `on_built_entity`, `script_raised_built`, `script_raised_revive`, `on_entity_cloned`, `on_robot_built_entity` and `on_space_platform_built_entity` are all gone, because the trigger was measured reporting every belt each of them named.
 
+If your mod replaces the `created_effect` on a belt prototype rather than adding to it, this mod will never hear of belts made from that prototype at all, and will say so in the log at startup. Append to that field rather than assigning over it.
+
 **You do not have to raise anything when you destroy one either.** The mod writes down where every belt it has seen stands and asks the engine to tell it when one of them goes, so `destroy()` with nothing raised is heard within a tick or two and the belt behind it starts overflowing.
 
-What it still cannot see is a belt that is turned by script, a linked pair joined by `connect_linked_belts`, and a belt wired to a circuit or given a condition by script. The game raises nothing for any of those. It reads the map again in the background to catch them, at a fixed cost per tick, so nothing stays wrong indefinitely; a small map comes round in moments and a large one in around half a minute. To have one of them picked up at once instead, say so:
+What it still cannot see is a belt that is turned by script, a linked pair joined by `connect_linked_belts`, and a belt wired to a circuit or given a condition by script. The game raises nothing for any of those. It goes back over the belts it knows about in the background to catch them, at a fixed cost per tick, so nothing stays wrong indefinitely; a small map comes round in moments and a large one in under twenty seconds. To have one of them picked up at once instead, say so:
 
 ```lua
 script.raise_event("belt-overflow-changed", { position = position, surface_index = 1 })

@@ -204,9 +204,8 @@ On `_autosave-platform-9s-first-trip-to-solar-system-edge.zip`, eleven surfaces:
 all surfaces: 38903 chunks, 66981 belt-likes
 ```
 
-Walking the map, which is what the reading used to do and is now only its fallback, costs a
-chunk plus every belt found in it: 105,884 units a cycle, which at 64 a tick is 1,654 ticks,
-about 27.6 seconds.
+Walking the map, which is what the reading used to do, costs a chunk plus every belt found in
+it: 105,884 units a cycle, which at 64 a tick is 1,654 ticks, about 27.6 seconds.
 
 **Walking what is written down instead costs 66,981**, one for each belt the mod has met, and
 at the same 64 a tick that is 1,047 ticks -- under eighteen seconds, a cycle 37 per cent
@@ -345,10 +344,14 @@ heard by us alone.
 8. **The background reading walks what is written down.** It used to walk every chunk of
    every surface and search each one for belts. The belts are all written down now, so it
    steps through those instead and asks the engine for each by unit number, which is 66,981
-   units a cycle on the measured save against 105,884, and a cheaper unit at that. Walking
-   the map stays as the fallback for the one case the cheap reading cannot serve: a belt
-   whose prototype has lost its trigger is never written down, and has to be discovered
-   rather than revisited. complain_if_deaf chooses between them at startup.
+   units a cycle on the measured save against 105,884, and a cheaper unit at that.
+
+   Walking the map is gone rather than kept as a fallback, which is a deliberate choice and
+   not an oversight. It follows that a belt the mod has never met is one it never will: if
+   another mod assigns over the trigger on a prototype, belts of that prototype are reported
+   by nothing, written down by nothing, and never looked at again. `complain_if_deaf` says so
+   in the log and that is all it does. The alternative was carrying a second reading, and a
+   second set of state for it, for a case that a line in the log describes perfectly well.
 9. **The removal half.** `remember` writes a belt's packed position into
    `storage.belt_positions`, keyed by surface then by unit number, and registers it with
    `register_on_object_destroyed`. It is called for every belt `check_and_update_entity`
@@ -468,21 +471,25 @@ so.
 
 ### A mod that assigns over the `created_effect`
 
-If another mod replaces the field rather than appending to it, creation stops being heard for
-those prototypes and the reading is the only thing left. `complain_if_deaf` makes it visible
-in the log rather than silent, which is as far as this mod can go on its own.
+If another mod replaces the field rather than appending to it, belts of that prototype are
+never heard of at all. `complain_if_deaf` names them in the log at startup, and that is the
+whole of the response.
 
-**This one got worse when the build events were removed, and that is the honest price of the
-simplification.** While `on_built_entity` and its siblings were still registered, a clobbered
-trigger cost only the belts a script built quietly; everything a player or another mod
-announced was still heard. Now the trigger is the only creation notice there is for all of
-those paths, so a prototype that loses it goes dark until the map is read again.
+**This is the one place the mod now simply breaks rather than degrading**, and it is a
+choice. Every build event has gone, so the trigger is the only creation notice there is; and
+the background reading walks what has been written down, so a belt that was never written
+down is never revisited either. A clobbered prototype means belts that the mod does not know
+exist, indefinitely.
 
-If that ever turns out to happen in the wild, the fix is not to put the four handlers back
-unconditionally. It is to register them only for the prototypes `complain_if_deaf` names --
-`on_built_entity` takes an event filter, so it can be asked about those names and nothing
-else. The decision has to be made where the handlers are registered rather than in `on_init`,
-because event registrations do not survive into a session that merely loads a save.
+Both of the obvious cushions were considered and both were dropped. Keeping the chunk walk as
+a fallback means carrying a second reading and a second set of state for it for ever, to serve
+a case that has never been observed. Re-registering the build events only for the prototypes
+`complain_if_deaf` names is cheaper -- `on_built_entity` takes an event filter, and the
+decision would have to be made where handlers are registered rather than in `on_init`, since
+registrations do not survive into a session that merely loads a save -- but it is still a
+whole second path for the same case. A line in the log describes the fault well enough for
+whoever has to fix it, and the fault is somebody else's mod overwriting a field it should have
+appended to.
 
 ### So the cadence could change now
 

@@ -13,12 +13,17 @@ The mod works in two halves, and every gap belongs to one of them:
 
 A gap is either *the registry not hearing about a change*, or *the reading being late*.
 
-**Nothing here is a state a save stays in.** The mod reads the map again of its own accord,
-a slice each tick. The slice is a fixed amount of work rather than a fixed share of the map,
-so what it costs does not depend on the map and what varies instead is how long it takes to
-come round: moments on a small map, around a minute on a large one, longer on the largest
-there are. So every gap below that the events cannot close is a delay rather than a
-permanent wrong answer.
+**Nothing here is a state a save stays in.** The mod goes back over the belts it knows about
+of its own accord, a slice each tick. The slice is a fixed amount of work rather than a fixed
+share of them, so what it costs does not depend on the map and what varies instead is how long
+it takes to come round: moments on a small map, under twenty seconds on a large one. So every
+gap below that the events cannot close is a delay rather than a permanent wrong answer.
+
+The one exception, and it is not listed below because it is somebody else's doing rather than
+this mod's: a prototype whose `created_effect` another mod has assigned over instead of
+appended to is never heard from, and the reading will not find it either, because the reading
+goes over belts this mod has met rather than searching the ground. That is a permanent wrong
+answer, and all the mod does about it is name the prototype in the log at startup.
 
 The whole map is also read outright when the mod is added to a save and when the mod set or
 a mod version changes, and a mod that does something the events do not describe — wires a
@@ -96,9 +101,9 @@ causes the belts feeding it to be looked at again.
 **Effect:** the belts feeding it are not dead ends as far as the mod knows. When the circuit
 stops that belt, they back up in silence and nothing is shed.
 
-**Duration:** until something is built or removed near them, or the background reading of the
-map reaches that chunk. A test in `circuits.lua` connects a wire with nothing raised at all
-and waits for it.
+**Duration:** until something is built or removed near them, or the background reading comes
+round to that belt. A test in `circuits.lua` connects a wire with nothing raised at all and
+waits for it.
 
 **How sure are we of the part that works:** all three paths are now demonstrated. The
 copy-paste path has a test. So does the blueprint path -- stamping a blueprint over a belt
@@ -121,8 +126,8 @@ rotating or flipping a belt is heard; a script doing the same silently is not.
 
 **Effect:** what feeds what changes without the registry being told.
 
-**Duration:** until something near it changes, or the background reading of the map reaches
-that chunk.
+**Duration:** until something near it changes, or the background reading comes round to that
+belt.
 
 ## The reading being wrong
 

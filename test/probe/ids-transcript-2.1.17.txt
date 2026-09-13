@@ -1,0 +1,37 @@
+bo-ids on 2.1.17, joining at tick 0
+at init: one stack onto each of four lanes
+  dead end lane 1: [1@0.97x1]
+  dead end lane 2: [2@0.97x1]
+  other lane 1:    [3@0.97x1]
+  other lane 2:    [4@0.97x1]
+step 1: this session loaded what init saved; the next stack's id says whether the counter came along
+  standing from init: [1@0.97x1] [2@0.97x1] [3@0.97x1] [4@0.97x1]
+  fresh stack on the runway: [5@0.97x1]
+step 2: eight inserts at the back of one lane in one tick
+  the lane took 1 of 8, now [1@0.66x1 6@0.97x1]
+step 3: nothing; lanes and belts drawing from one counter is already on show in the init and step 1 lines
+step 4: forty items into a chest, then one more stack onto a lane
+  lane now: [4@0.03x1 7@0.97x1]
+step 5: clear a lane and refill it, watching for reused ids
+  cleared 2 stacks, refilled, ids reused: 0, now [8@0.97x1]
+step 6: one stack at the back of a four belt run, watched to the far end
+  tick 51 CHANGED belt1 id=9 at 0.94 (was nil)
+  tick 60         belt1 id=9 at 0.66
+  tick 70         belt1 id=9 at 0.34
+  tick 80         belt1 id=9 at 0.03
+  tick 90         belt2 id=9 at 0.72
+  tick 100         belt2 id=9 at 0.41
+  tick 110         belt2 id=9 at 0.09
+  tick 120         belt3 id=9 at 0.78
+  tick 130         belt3 id=9 at 0.47
+  tick 140         belt3 id=9 at 0.16
+  tick 150         belt4 id=9 at 0.84
+  tick 160         belt4 id=9 at 0.53
+  tick 170         belt4 id=9 at 0.22
+  tick 180         belt4 id=9 at 0.00
+  tick 190         belt4 id=9 at 0.00
+  tick 200         belt4 id=9 at 0.00
+step 7: a thousand rounds of fill and clear on one lane
+  first id 10, last id 1009: 1000 rounds spent 1000 ids
+  the counter stood at about 10 on this map; a uint32 wraps after 4294966287 more stacks enter belts, which is 50 days of a thousand new stacks a second
+DONE

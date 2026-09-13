@@ -1,0 +1,8 @@
+{
+  "name": "bo-ids",
+  "version": "0.0.1",
+  "title": "how unique_id is allocated on a transport line",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

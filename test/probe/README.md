@@ -65,3 +65,19 @@ test/probe/census.sh ~/saves/megabase.zip
 background reading takes to come round on it and how many belts would have to be registered
 for a destruction notice if it were to stop. It loads the save with `--benchmark`, which
 cannot write to it, so it is safe to point at a save somebody cares about.
+
+## How item ids are handed out
+
+```
+test/probe/ids.sh                       # a fresh map, made and then loaded back
+test/probe/ids.sh ~/saves/megabase.zip  # any save, for where its counter has got to
+```
+
+`bo-ids` measures how `DetailedItemOnLine.unique_id` is allocated, which is what the
+reading trusts when it takes a front item wearing the id it wrote down last time to be the
+same item. It found one monotonic counter per map, shared by every lane, belt and surface,
+untouched by inventories, never rewound when stacks leave belts, and carried along in the
+save. With no save named it creates a map and loads it back, so the transcript also shows
+the counter surviving the round trip; that transcript from 2.1.17 is kept here as
+`ids-transcript-2.1.17.txt`. The findings are in the "An item id reused" entry of
+`doc/correctness-gaps.md`.

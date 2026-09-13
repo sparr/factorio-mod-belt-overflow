@@ -215,10 +215,23 @@ taken before the spill and so is paid on every one of them.
 
 ### An item id reused
 
-**Trigger:** enough items passing over belts for a `uint32` to wrap.
+**Trigger:** enough stacks entering belts for a `uint32` to wrap, and then a new stack
+drawing the exact id a watched lane's front was wearing, arriving on that lane between two
+readings at a position no nearer the end than the old one.
 
-**Effect:** a reading could take a new item for the one that was there, and call a working
-belt held up.
+**Effect:** one reading takes the new stack for the old one standing still, and a working
+belt sheds one stack it should not have. The next reading is comparing against the new
+stack either way, so the mistake does not compound.
 
-**Unverified.** Nothing has been measured about how ids are allocated or whether they are
-reused.
+**Measured** on 2.1.17 by `test/probe/ids.sh`. Ids come from a single counter per map:
+lanes, belts and surfaces all draw from it in sequence, items in inventories do not spend
+it, an id is never handed out again when its stack leaves a belt, a stack keeps its id from
+one belt to the next, and the counter rides along in the save rather than starting over on
+load. So reuse means a genuine wrap of the whole range. A 265 hour megabase had spent 554.7
+million ids -- about 9.7 new stacks a tick -- which puts the wrap around two thousand hours
+of play at that scale. Reachable for a long-lived map, but the wrap alone costs nothing:
+the collision also needs the one id out of four billion that a watched lane wrote down last
+reading, so the expected cost is a handful of misjudged stacks per wrap, each worth one
+reading. What the probe cannot say is what the engine itself does when the counter tops
+out, `unique_id` being documented as a `uint32`; nothing short of four billion real stacks
+will answer that.

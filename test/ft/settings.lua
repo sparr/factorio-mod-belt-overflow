@@ -148,35 +148,34 @@ describe("the stacks setting", function()
     end)
   end)
 
-  it("keeps up with the belt while it is off", function()
-    -- Dropping items separately used to cost most of the belt's rate. Every stack that
-    -- came off had to be spilled, the ground beside the belt filled with single items
-    -- within seconds, and the nearest room left was the gap the reading had just made on
-    -- the belt, so the item came straight back and the hand walked away up the line.
-    -- Measured at 0.36 items a tick against 1.30 with piles. Items dropped separately now
-    -- go on the ground and nowhere else, which costs nothing.
+  it("still puts an overflow on a passing belt while it is off", function()
+    -- An overflow landing on the belt beside it is the havoc this mod is for. Dropping
+    -- items one at a time was briefly made to put them on the ground and nowhere else,
+    -- because a belt is often the nearest room there is and a belt that takes the overflow
+    -- back is a belt that stays full -- but buying the rate at that price is buying it by
+    -- not doing the job. What it costs is in the setting's own description.
     set("belt_overflow_spill_stacks", false)
+    world.stacking(3)
     local line = {}
     for n = 0, 5 do line[#line + 1] = world.place("express-transport-belt", n, 0, E) end
+    local passing = {}
+    for n = 0, 5 do passing[#passing + 1] = world.place("transport-belt", n, 2, E) end
     world.refresh()
     local fed = 0
-    for n = 1, 900 do
+    for n = 1, 1200 do
       after_ticks(n, function()
-        if line[1].get_transport_line(1).insert_at_back{ name = "iron-plate", count = 1 } then
-          fed = fed + 1
+        if line[1].get_transport_line(1).insert_at_back({ name = "iron-plate", count = 4 }, 4) then
+          fed = fed + 4
         end
       end)
     end
-    after_ticks(950, function()
-      local landed = world.loose()
-      assert.are.equal(fed, landed + world.on_belts(line),
-        ("%d went on, %d on the ground and %d riding"):format(
-          fed, landed, world.on_belts(line)))
-      -- a yellow belt lane carries an eighth of an item a tick and this is fed one a
-      -- tick, so anything near the feed rate means the mod is keeping up with it
-      assert.is_true(landed > fed * 0.75,
-        ("only %d of %d fed reached the ground, so the belt is being held up"):format(
-          landed, fed))
+    after_ticks(1250, function()
+      assert.is_true(world.on_belts(passing) > 0,
+        "nothing at all reached the belt running past, so the overflow is only ever tidy")
+      assert.are.equal(fed,
+        world.on_belts(line) + world.on_belts(passing) + world.loose(),
+        ("%d went on; %d on the line, %d on the passing belt, %d on the ground"):format(
+          fed, world.on_belts(line), world.on_belts(passing), world.loose()))
     end)
   end)
 end)

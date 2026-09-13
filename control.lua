@@ -1745,6 +1745,7 @@ if script.active_mods["factorio-test"] and script.active_mods["bo-tests"] then
     "test.ft.piles",
     "test.ft.interface",
     "test.ft.stacking",
+    "test.ft.wrapped",
     "test.ft.platforms",
     "test.ft.rolling",
   }, {

@@ -221,7 +221,11 @@ readings at a position no nearer the end than the old one.
 
 **Effect:** one reading takes the new stack for the old one standing still, and a working
 belt sheds one stack it should not have. The next reading is comparing against the new
-stack either way, so the mistake does not compound.
+stack either way, so the mistake does not compound. Simulated in `wrapped.lua`, which
+forges the exact state a collision leaves -- the expected id worn by a different stack,
+judged against the departed stack's position -- into the mod's memory of a lane on a line
+running under capacity: the reading shed one item onto the ground, the shedding stopped by
+itself, the line went on delivering, and every item fed was accounted for at the end.
 
 **Measured** on 2.1.17 by `test/probe/ids.sh`. Ids come from a single counter per map:
 lanes, belts and surfaces all draw from it in sequence, items in inventories do not spend

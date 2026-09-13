@@ -152,7 +152,10 @@ audits -- the two saves are the same world some minutes apart, so it is the same
 and its own tick-by-tick trace says why it keeps being caught: a bulk inserter at its end
 empties it in normal running, the lane fills whenever the inserter pauses, and the mod
 drains it a stack a reading as soon as the backoff lets it look. It is the delay gap with a
-high duty cycle, not a fault, and nothing on it is lost.
+high duty cycle, not a fault, and nothing on it is lost. The Fulgora and Gleba belts have
+since been watched the same way and read the same, so all four of the audits' residual
+finds are now traced; the catalog's delay entry has the particulars, including the Fulgora
+belt being disabled by script in the save itself and shedding all the same.
 
 ## One that is not this mod's to fix
 

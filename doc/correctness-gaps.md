@@ -75,8 +75,8 @@ whole watch list is walked every tick whatever the cycle is set to.
 This is now the only thing a megabase audit finds. Across two Space Age saves of some 67,000
 belts each, six rounds between them reported five full ends that neither moved nor shed,
 of four belts -- one on Vulcanus, one on Fulgora, one on Gleba and one on a space platform.
-None appeared in more than one round of its save. Two of the four were then watched tick by
-tick, and both are this gap.
+None appeared in more than one round of its save. All four have now been watched tick by
+tick, and every one is this gap.
 
 The platform one is the plainest. Its lane had been empty long enough for the backoff to
 reach the cap, so it was on a 60 tick beat with its last reading 44 ticks behind it. An item
@@ -87,6 +87,18 @@ one after it, eight ticks later on the beat a busy belt gets, found the item whe
 left it and shed it. So the whole delay is the cap, plus one interval to have something to
 compare against, and none of it is in the rate: from the first reading on, that belt was
 being emptied as fast as anything arrived.
+
+The other three read the same way. The Gleba belt, a yellow stub whose inserters were
+switched off, shed within a beat or two of its front item stopping, cycle after cycle. The
+Fulgora one, an express stub feeding a bulk inserter, filled and then sat out the quiet
+cap: 56 ticks from the lane filling to the first stack coming off, inside the bound above.
+It also carries a fact worth keeping: that belt is disabled by script in the save itself --
+`active` reads false, something in the original modded playthrough switched it off -- and
+that stops neither the belt behind pushing items onto it, where they stand, nor this mod
+taking them off. The Vulcanus one has a bulk inserter setting its rhythm: the lane fills
+whenever the inserter pauses and is drained a stack a reading as soon as the backoff lets
+the mod look, which is a high duty cycle for being caught mid-delay, and why it showed up
+in both audits of that world.
 
 A backoff bounded by how long a lane takes to fill rather than by a flat cap would shorten
 it: a lane found empty cannot present a stopped item at the end until the belt has carried

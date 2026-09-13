@@ -12,6 +12,8 @@
 --   belts     only the belts, which is the floor to measure against
 --   register  the same belts, each registered for a destruction notice
 --   remember  the same again, and a table of where each one stands
+--   walk      and the list of unit numbers the background reading steps through, which is
+--             held for one surface at a time and so is bounded by the largest surface
 --
 --   test/probe/size.sh
 
@@ -46,15 +48,23 @@ script.on_init(function()
       force = force, direction = defines.direction.east}
     if belt then
       made = made + 1
-      if MODE == "register" or MODE == "remember" then
+      if MODE ~= "belts" then
         script.register_on_object_destroyed(belt)
       end
-      if MODE == "remember" then
+      if MODE == "remember" or MODE == "walk" then
         local per_surface = storage.positions[belt.surface.index]
         if per_surface == nil then per_surface = {} storage.positions[belt.surface.index] = per_surface end
         per_surface[belt.unit_number] = packed(belt.position.x, belt.position.y)
       end
     end
+  end
+
+  if MODE == "walk" then
+    local list = {}
+    for _, here in pairs(storage.positions) do
+      for unit_number in pairs(here) do list[#list + 1] = unit_number end
+    end
+    storage.walk_list = list
   end
 
   helpers.write_file("bo-size.txt",

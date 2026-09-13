@@ -34,8 +34,17 @@ cat > "$data/mods/mod-list.json" <<'JSON'
 {"mods":[{"name":"base","enabled":true},{"name":"bo-size","enabled":true}]}
 JSON
 
+# One seed for all four, which matters more than it looks: --create rolls a fresh map every
+# time, and four saves of four different worlds differ by however much their terrain differs.
+# Subtracting one from another then measures the map as much as the thing being weighed --
+# the first run of this put the cost of a registration anywhere between 6 and 8 bytes a belt
+# depending on which forest it happened to generate.
+cat > "$data/map-gen-settings.json" <<'JSON'
+{"seed": 1234567, "width": 2048, "height": 2048}
+JSON
+
 declare -A bytes
-for mode in belts register remember; do
+for mode in belts register remember walk; do
     rm -rf "$data/mods/bo-size"
     cp -r "$root/test/probe/bo-size" "$data/mods/bo-size"
     # The mod cannot read the environment, so the mode is handed to it as a file it requires,
@@ -46,6 +55,7 @@ return "$mode"
 LUA
     rm -f "$data/$mode.zip" "$data/script-output/bo-size.txt"
     nice -n 19 "$factorio" --create "$data/$mode.zip" --mod-directory "$data/mods" \
+        --map-gen-settings "$data/map-gen-settings.json" \
         -c "$data/config.ini" > "$data/$mode.log" 2>&1 || true
     if [[ ! -s "$data/$mode.zip" ]]; then
         echo "no save was written for $mode. The end of $data/$mode.log:" >&2
@@ -58,10 +68,14 @@ LUA
 done
 
 echo
-per_reg=$(( (bytes[register] - bytes[belts]) ))
-per_mem=$(( (bytes[remember] - bytes[register]) ))
-echo "registering ten thousand belts costs   ${per_reg} bytes zipped"
-echo "remembering where they stand costs     ${per_mem} bytes zipped"
+per_reg=$(( bytes[register] - bytes[belts] ))
+per_mem=$(( bytes[remember] - bytes[register] ))
+per_walk=$(( bytes[walk] - bytes[remember] ))
+echo "registering ten thousand belts costs      ${per_reg} bytes zipped"
+echo "remembering where they stand costs        ${per_mem} bytes zipped"
+echo "the list the reading steps through costs  ${per_walk} bytes zipped"
 echo
-echo "On the 66,981 belt-likes of a real Space Age save that scales to about"
-echo "$(( (per_reg + per_mem) * 66981 / 10000 / 1024 )) KiB of save, on top of a file already 47MB."
+echo "Across the 66,981 belt-likes of a real Space Age save the first two scale to about"
+echo "$(( (per_reg + per_mem) * 66981 / 10000 / 1024 )) KiB. The list is held for one surface at a time, so it is bounded by the"
+echo "largest surface rather than the map: about $(( per_walk * 26317 / 10000 / 1024 )) KiB for that save's 26,317 belts on nauvis."
+echo "All of it on top of a file already 47MB."

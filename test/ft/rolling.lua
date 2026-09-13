@@ -82,12 +82,17 @@ end)
 
 describe("reading the map again", function()
   it("can pick up a chunk iterator where it left off", function()
-    -- The background reading keeps its place as a count of chunks rather than as a list of
-    -- them, and makes the iterator again from that count whenever it has lost it: after a
-    -- save is loaded, or after the surface it was walking went away. That only works while
-    -- a fresh iterator gives the same chunks in the same order as the one before it, which
-    -- is an assumption about the engine rather than about this mod, so it is worth holding
-    -- on to.
+    -- The background reading normally walks the belts it has written down rather than the
+    -- map, and only falls back to walking chunks when another mod has assigned over the
+    -- trigger this one puts on the belt prototypes -- because a belt that no longer reports
+    -- itself has to be discovered rather than merely revisited.
+    --
+    -- That fallback keeps its place as a count of chunks rather than as a list of them, and
+    -- makes the iterator again from that count whenever it has lost it: after a save is
+    -- loaded, or after the surface it was walking went away. It only works while a fresh
+    -- iterator gives the same chunks in the same order as the one before it, which is an
+    -- assumption about the engine rather than about this mod, so it is worth holding on to
+    -- whether or not the fallback is the path normally taken.
     local surface = world.surface()
     local held = surface.get_chunks()
     local seen = {}
@@ -110,6 +115,29 @@ describe("reading the map again", function()
       local sixth = again()
       assert.are.equal(next_one.x, sixth.x, "winding a fresh iterator forward went elsewhere")
       assert.are.equal(next_one.y, sixth.y, "winding a fresh iterator forward went elsewhere")
+    end)
+  end)
+end)
+
+describe("which way the map is read again", function()
+  it("walks the belts it has written down, not the chunks, unless something is deaf", function()
+    -- The cheap reading looks again at belts the mod has met, and that is enough because it
+    -- meets all of them. The expensive one walks chunks and can meet a belt it has never
+    -- heard of, which is only wanted when a prototype has lost the trigger that reports it.
+    assert.is_falsy(storage.scan_the_whole_map,
+      "the map is being walked chunk by chunk although every prototype still carries the "
+      .. "trigger, which is the expensive reading for no reason")
+    local belt = world.place("transport-belt", 0, 0, E)
+    -- A tick, because nothing is judged inside the call that builds it any more: the trigger
+    -- writes the belt down for the drain and the drain runs at the top of the next tick.
+    after_ticks(1, function()
+      local remembered = false
+      for _, here in pairs(storage.belt_positions or {}) do
+        if here[belt.unit_number] ~= nil then remembered = true end
+      end
+      assert.is_true(remembered,
+        "a belt the mod has judged is not written down, so the cheap reading would never "
+        .. "come back to it")
     end)
   end)
 end)

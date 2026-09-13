@@ -176,14 +176,22 @@ three saves carrying the same ten thousand belts and differing only in what is r
 about them, so each cost comes out on its own:
 
 ```
-belts        1123635 bytes
-register     1202716 bytes
-remember     1321422 bytes
+belts         754623 bytes
+register      801102 bytes
+remember      838716 bytes
+walk          864574 bytes
 ```
 
-About 8 bytes a belt for the registration and 12 for the position, zipped, which across a real
-Space Age save is some 1.3MB against a file already 47MB. That is what unblocked this half,
-and it is built.
+About 4.6 bytes a belt for the registration, 3.8 for the position and 2.6 for the list the
+reading steps through, all zipped. Across a real Space Age save that is some 550KiB for the
+first two, and the list is held one surface at a time so it is bounded by the largest surface
+rather than the map -- about 66KiB for that save's 26,317 belts on nauvis. Against a file
+already 47MB. That is what unblocked this half, and it is built.
+
+**The first run of this measured nearly three times as much, and was wrong.** `--create` rolls
+a fresh map every time, so four saves of four different worlds were being subtracted from one
+another and the answer was as much about which forest each one happened to generate as about
+what was stored in it. The seed is fixed now, and the figures repeat byte for byte.
 
 It pays for itself twice, though: a table of every belt the mod knows about is also something
 it can walk directly, which is a cheaper thing to walk than every chunk of every surface.
@@ -194,14 +202,24 @@ On `_autosave-platform-9s-first-trip-to-solar-system-edge.zip`, eleven surfaces:
 
 ```
 all surfaces: 38903 chunks, 66981 belt-likes
-the background reading costs 105884 units a cycle at 64 a tick,
-so one cycle is 1654 ticks, about 27.6 seconds
 ```
 
-Creation is now heard within a tick of it happening rather than within 28 seconds, and just
-as quickly on maps where the cycle runs to minutes. Removal would be, if the other half were
-built. What the reading itself costs has not changed: it is the same 64 units a tick, and the
-last section of this document says why that should stay so for now.
+Walking the map, which is what the reading used to do and is now only its fallback, costs a
+chunk plus every belt found in it: 105,884 units a cycle, which at 64 a tick is 1,654 ticks,
+about 27.6 seconds.
+
+**Walking what is written down instead costs 66,981**, one for each belt the mod has met, and
+at the same 64 a tick that is 1,047 ticks -- under eighteen seconds, a cycle 37 per cent
+shorter for the same work per tick. Each unit is cheaper too: a unit number handed to
+`game.get_entity_by_unit_number` against a `find_entities_filtered` over a thirty-two tile
+square. The list of unit numbers is what the destruction notice already needed written down,
+so nothing is stored for this that was not stored anyway, beyond the list being stepped
+through.
+
+Creation and removal are both heard within a tick or two of happening rather than within
+those eighteen seconds, and just as quickly on maps where the cycle runs to minutes. What the
+reading costs per tick has not changed: it is the same 64 units, and the last section of this
+document says what could now be done about that.
 
 Looking for this turned up a third thing the events never catch: **loaders**. A loader does
 appear in the feeding belt's `belt_neighbours.outputs`, measured, and `output_refuses` treats
@@ -324,7 +342,14 @@ heard by us alone.
    line to the log naming any belt or loader prototype that no longer carries ours. Appending
    protects against a mod that appends; nothing protects against one that assigns over the
    whole field, and the failure is otherwise completely silent.
-8. **The removal half.** `remember` writes a belt's packed position into
+8. **The background reading walks what is written down.** It used to walk every chunk of
+   every surface and search each one for belts. The belts are all written down now, so it
+   steps through those instead and asks the engine for each by unit number, which is 66,981
+   units a cycle on the measured save against 105,884, and a cheaper unit at that. Walking
+   the map stays as the fallback for the one case the cheap reading cannot serve: a belt
+   whose prototype has lost its trigger is never written down, and has to be discovered
+   rather than revisited. complain_if_deaf chooses between them at startup.
+9. **The removal half.** `remember` writes a belt's packed position into
    `storage.belt_positions`, keyed by surface then by unit number, and registers it with
    `register_on_object_destroyed`. It is called for every belt `check_and_update_entity`
    judges -- which is how the ones already standing when the mod arrived are picked up, since
@@ -469,15 +494,13 @@ answer and costs nothing else.
 
 The change itself is one number, `RESCAN_BUDGET`, and it has deliberately not been made here.
 Lowering it from 64 to 16 would quarter what the reading costs every tick and take the cycle
-on the measured save from 1,654 ticks to about 6,600, which is a minute and a half. Whether
+on the measured save from 1,047 ticks to about 4,200, which is a little over a minute. Whether
 that trade is the right one is a judgement about how long a belt wired to a circuit may sit
 unnoticed, not something the measurements settle, and it does not belong in the same change as
 a correctness fix.
 
-One thing to keep with it if it is made: the reading now has a cheaper thing to walk than it
-did. `storage.belt_positions` holds every belt the mod has seen, so a cycle could step through
-66,981 table entries instead of 38,903 chunks and 66,981 `find_entities_filtered` hits. That
-is the second way the position table pays for itself.
+The other half of that saving is already taken: the reading walks `storage.belt_positions`
+now rather than the chunks, which is the second way the position table pays for itself.
 
 Two things also worth writing down about what is *not* a failure mode:
 
@@ -492,9 +515,10 @@ Two things also worth writing down about what is *not* a failure mode:
 
 - ~~The size of a position table in a real save.~~ Measured, in `test/probe/size.sh`: three
   saves carrying the same ten thousand belts and differing only in what is remembered about
-  them. The registration costs about 8 bytes a belt zipped and the position about 12, so some
-  1.3MB across the 66,981 belt-likes of a real Space Age save, against a file already 47MB.
-  That is what unblocked the removal half.
+  them, all four generated from one fixed seed so that what is subtracted is the storage and
+  not the terrain. The registration costs about 4.6 bytes a belt zipped and the position 3.8,
+  so some 550KiB across the 66,981 belt-likes of a real Space Age save, against a file already
+  47MB. That is what unblocked the removal half.
 - **What a very large build costs.** The trigger is one Lua call per belt created, the same
   order as the `on_built_entity` handler the mod already runs, and the drain is bounded -- but
   a thousand-belt blueprint revived by bots in a few ticks has not been timed.

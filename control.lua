@@ -367,9 +367,9 @@ end
 ---else, and the entity is invalid by the time it arrives. Re-reading the belts around where
 ---it stood is the whole point, so where it stood has to have been written down in advance.
 ---
----Measured in test/probe/size.sh: about eight bytes of save for the registration and twelve
----for the position, so some 1.3MB on the 66,981 belt-likes of a real Space Age save, against
----a file already 47MB.
+---Measured in test/probe/size.sh: about 4.6 bytes of save for the registration and 3.8 for
+---the position, so some 550KiB on the 66,981 belt-likes of a real Space Age save, against a
+---file already 47MB.
 ---@param entity LuaEntity
 local function remember(entity)
   local unit_number = entity.unit_number
@@ -1123,7 +1123,18 @@ end
 ---circuit condition set, so a picture assembled purely from events drifts out of date and
 ---stays there until something unrelated happens nearby. This walks the map in the
 ---background and puts it right.
-function rescan_slice()
+---Read a slice of the map again, a different slice each tick.
+---
+---Everything else this mod knows it was told: a belt built, rotated, removed. Some of what
+---changes the answer is never announced at all. Nothing whatsoever is raised when a wire is
+---connected or a circuit condition set, and a script may turn a belt or join a linked pair
+---in silence, so a picture assembled purely from what is announced drifts out of date and
+---stays there. This walks the world in the background and puts it right.
+---
+---There are two ways to walk it, and which one is right depends on whether the belts the mod
+---knows about are all the belts there are.
+
+local function rescan_chunks()
   local state = storage.rescan
   if state == nil then state = { at = 0 } storage.rescan = state end
 
@@ -1173,6 +1184,80 @@ function rescan_slice()
       end
     end
   end
+end
+
+local function rescan_belts()
+  local state = storage.rescan
+  if state == nil then state = {} storage.rescan = state end
+
+  -- Every belt the mod has ever seen is written down already, because hearing that one has
+  -- been destroyed needs its position remembered in advance. So the reading walks that
+  -- rather than the map: 66,981 belts on the save test/probe/census.sh measures, against
+  -- 38,903 chunks and a find over every one of them to turn up the same belts. A unit
+  -- number is all it takes to get the belt back, and looking one up is a great deal less
+  -- work than searching a thirty-two tile square for whatever happens to be standing there.
+  --
+  -- A list of unit numbers, walked by index, and not the hash table itself: belts come and
+  -- go, and holding a key across ticks that may have been taken out of the table in between
+  -- is the one thing next() will not forgive. The rolling look over watched belts is built
+  -- the same way and for the same reason.
+  --
+  -- The list is in storage, which the chunk walk this replaced deliberately avoided -- it
+  -- kept a count and made its iterator again. That cannot be done here. Chunks hardly ever
+  -- appear; belts appear constantly, so a client that rebuilt the list on joining would
+  -- build it from a table that had changed since, and walk different belts on different
+  -- ticks from everybody else. One surface at a time keeps what is stored down to the
+  -- largest surface's worth rather than the whole map's.
+  local list = state.list
+  local budget = RESCAN_BUDGET
+  local wraps = 0
+
+  while budget > 0 do
+    if list == nil or (state.at or 0) >= #list then
+      local surface, wrapped = next_surface(state)
+      if surface == nil then break end
+      if wrapped then
+        wraps = wraps + 1
+        -- Round again and nothing found: there are no belts anywhere, and going on would
+        -- only establish that once a tick for ever.
+        if wraps > 1 then break end
+      end
+      state.surface = surface.index
+      state.at = 0
+      list = {}
+      for unit_number in pairs((storage.belt_positions or {})[surface.index] or {}) do
+        list[#list + 1] = unit_number
+      end
+      state.list = list
+    else
+      local at = state.at + 1
+      state.at = at
+      budget = budget - 1
+      local entity = game.get_entity_by_unit_number(list[at])
+      -- Gone since the list was made, which the destruction notice will have dealt with.
+      if entity and entity.valid then
+        check_and_update_entity{ entity = entity --[[@as BeltLikeEntity]] }
+      end
+    end
+  end
+end
+
+---Read a slice of the world again, a different slice each tick.
+---
+---Walking what is written down is the cheaper of the two by a wide margin and is what
+---normally happens. It can only ever look again at belts the mod has already met, though,
+---and that is enough precisely because it meets all of them: refreshData walks every chunk
+---when the mod is added or the mod set changes, and the trigger on the prototypes reports
+---every belt built after that.
+---
+---Unless another mod has assigned over that trigger rather than adding to it, which
+---complain_if_deaf looks for at startup. Belts of a prototype that has lost it are never
+---reported, never written down, and would never be looked at again either -- so when that is
+---found, the reading goes back to walking the map, where a belt can be discovered rather than
+---merely revisited. It costs what it always cost, and it is the only thing that still can.
+function rescan_slice()
+  if storage.scan_the_whole_map then return rescan_chunks() end
+  return rescan_belts()
 end
 
 ---@class params_entity_removal
@@ -1378,6 +1463,9 @@ local function refreshData()
   storage.belt_positions=nil
   storage.sweep_list=nil
   storage.sweep_index=nil
+  -- and the background reading starts again, since what it was walking has just been
+  -- declared untrustworthy along with everything else
+  storage.rescan=nil
   -- and find every belt, again in one walk rather than one per kind
   for _,e in pairs((find_all_entities{type=BELT_TYPE_LIST})--[=[@as BeltLikeEntity[]]=]) do
     check_and_update_entity{entity=e}
@@ -1437,7 +1525,16 @@ end
 ---run over.
 local function complain_if_deaf()
   local missing = created_effect_intact()
-  if #missing == 0 then return end
+  -- Which of the two background readings is the right one. The cheap one looks again at
+  -- belts the mod has met; only walking the map can meet a belt whose prototype no longer
+  -- reports itself. The two keep their place in the same field and count different things
+  -- with it, so whichever was running is made to start afresh.
+  local deaf = #missing > 0
+  if deaf ~= (storage.scan_the_whole_map or false) then
+    storage.scan_the_whole_map = deaf
+    storage.rescan = nil
+  end
+  if not deaf then return end
   log("belt-overflow: another mod has replaced the created_effect on "
     .. #missing .. " belt or loader prototypes rather than adding to it ("
     .. table.concat(missing, ", ", 1, math.min(#missing, 8))

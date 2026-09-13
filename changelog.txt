@@ -9,7 +9,7 @@ Version: 2.1.2
     - A belt is looked at as often as it needs to be for what comes off it to be right, worked out from how fast it carries things, rather than on one beat for every belt
     - Removed the setting for how often belts are checked. How often a belt is looked at decides how much comes off it, so a slower setting quietly took away overflow that was due rather than saving work harmlessly. A setting may return as a share of a tick the mod may spend, which is a different promise
     - A belt carrying stacks overflows a whole stack at a time rather than an item at a time
-    - Overflow that lands on the empty lane beside the belt stays there rather than being shed straight off again, until the factory itself puts something on that lane or the lane fills to the brim with the line behind it waiting
+    - Overflow that lands on the empty lane beside the belt stays there rather than being shed straight off again. A heap grown across a belt buries whatever was using that lane, and the line behind it waits until the heap is cleared away
     - Items overflowing over the side of a space platform are thrown clear and drift away, the same as anything an inserter drops over the edge
     - Overflowing items can be made to gather into a pile rather than scattering one by one, which fills the ground beside a belt up more slowly. Off unless you ask for it
     - An overflow that nothing at all will take is lost rather than kept on the belt. This needs the reach setting turned down by hand and then water or a hole in every direction within it; with the setting left alone there is always somewhere for it to go

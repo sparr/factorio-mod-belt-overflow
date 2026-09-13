@@ -638,9 +638,15 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       -- That lane is a dead end too, so the reading would shed it straight back onto the
       -- ground, which is a lane handing the same stacks round in a circle. It is allowed to
       -- fill instead: what is held here is a high water mark of what this mod put there, and
-      -- the lane is left alone until it holds more than that, which only the belt behind can
-      -- arrange. Real production arriving on the lane unlocks it; the mod's own leavings
-      -- never do.
+      -- the lane is left alone until it holds more than that.
+      --
+      -- Which is also the honest picture of what has happened out there. Overflow on the
+      -- lane alongside means the heap has grown across the belt, and a belt with a heap of
+      -- plates lying over it does not carry on underneath: whatever was using that lane is
+      -- buried, and the line behind it waits. It waits until the heap is cleared rather
+      -- than until the mod feels like shedding again, and the clearing is something the
+      -- spilling already watches for -- a landing nearer than the last one is a heap picked
+      -- up, mined or built over. That same moment lifts this hold.
       local seeded = source == entity and terminal_belt.seeded
         and terminal_belt.seeded[line] or nil
       if seeded then
@@ -649,23 +655,8 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
         if not wanted and held_name then
           -- Anything on the lane that is not what was put there came from the factory,
           -- which is the plainest statement there is that the lane is wanted again. It
-          -- catches what the count cannot: a lane already filled to the brim has no room
-          -- to grow into, so the mark alone would hold it for ever.
+          -- catches what the count cannot on a lane with room left in it.
           wanted = carrying > tl.get_item_count(held_name)
-          if not wanted and carrying == seeded then
-            -- A lane with no room left is a different thing from a lane quietly holding a
-            -- few stacks. Once something is standing at the very end of the belt behind,
-            -- unable to get on, this lane has stopped being somewhere to put things and
-            -- become a jam backing the line up -- which is the one thing this mod exists to
-            -- relieve, whoever put the items there. Without this a lane filled to the brim
-            -- would be held for ever and the line behind it would wait for ever with it.
-            local back = belt_behind(entity)
-            if back and back.valid then
-              local queued = back.get_transport_line(math.min(line, LANES[back.type] or 2))
-                .get_detailed_contents()[1]
-              wanted = queued ~= nil and queued.position <= NOT_MOVED
-            end
-          end
         end
         if wanted then
           terminal_belt.seeded[line] = nil
@@ -1028,6 +1019,11 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                 if before_reach and reach < before_reach - NOT_MOVED then
                   terminal_belt.sources[line] = nil
                   terminal_belt.reaches[line] = nil
+                  -- and whatever this belt's overflow had buried is uncovered with it: the
+                  -- heap lying across the lane alongside is the same heap that has just
+                  -- shrunk back
+                  terminal_belt.seeded = nil
+                  terminal_belt.seeded_name = nil
                 else
                   terminal_belt.reaches[line] = reach
                 end

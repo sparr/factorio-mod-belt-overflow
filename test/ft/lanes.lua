@@ -190,12 +190,11 @@ describe("the lane beside a full one", function()
     end)
   end)
 
-  it("does not hold the line up for ever once it is full to the brim", function()
-    -- The escape from the rule above. A lane with no room left cannot be grown into, so
-    -- nothing the factory sends could ever unlock it by arriving, and it would be held for
-    -- ever with the line behind it waiting. Once something is standing at the very end of
-    -- the belt behind, unable to get on, the lane has stopped being somewhere to put things
-    -- and become a jam like any other, whoever put the items there.
+  it("stays buried while the heap that buried it is still there", function()
+    -- What the overflow puts on the lane alongside is a heap of plates lying across the
+    -- belt, and a belt under a heap does not carry on underneath it. So the factory's own
+    -- items on that lane wait, however long the heap lasts: letting them through would be
+    -- the belt tunnelling under its own spoil.
     set("belt_overflow_spill_reach", 2)
     local line = {}
     for n = 0, 3 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
@@ -214,8 +213,40 @@ describe("the lane beside a full one", function()
       end)
     end
     after_ticks(1250, function()
-      assert.is_true(world.loose("copper-plate") > 0,
-        "the copper behind a lane full of iron never got through, so that lane is a plug")
+      assert.are.equal(0, world.loose("copper-plate"),
+        "the copper was let out from under the heap of iron lying over its lane")
+      assert.is_true(world.loose("iron-plate") > 0,
+        "no iron reached the ground at all, so there is no heap in this story")
+    end)
+  end)
+
+  it("is uncovered again once the heap is cleared", function()
+    -- The other half of the same picture. The mod already watches for the ground opening
+    -- up, because a spill landing nearer than the last one is a heap picked up, mined or
+    -- built over, and that is what brings the taking hand home. The buried lane comes back
+    -- with it, or a heap cleared by hand would leave the lane under it blocked for good.
+    local belt = crowded()
+    for n = 1, 1600 do
+      after_ticks(n, function()
+        belt.get_transport_line(1).insert_at_back({ name = "iron-plate", count = 4 }, 4)
+      end)
+    end
+
+    after_ticks(400, function()
+      assert.is_true(belt.get_transport_line(2).get_item_count() > 0,
+        "nothing landed on the lane alongside, so nothing is buried")
+      -- the player comes along and clears up: the heap goes, and so do the chests that
+      -- were leaving nowhere else for it to go
+      for _, thing in pairs(world.surface().find_entities_filtered{
+          position = world.ORIGIN, radius = 40 }) do
+        if thing.valid and (thing.type == "item-entity" or thing.name == "steel-chest") then
+          thing.destroy()
+        end
+      end
+    end)
+    after_ticks(1650, function()
+      assert.are.equal(0, belt.get_transport_line(2).get_item_count(),
+        "the lane stayed buried after the heap over it had been cleared away")
     end)
   end)
 end)

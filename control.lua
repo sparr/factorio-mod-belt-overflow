@@ -1121,6 +1121,15 @@ end
 ---if another mod assigns over that trigger rather than adding to it. Belts of such a
 ---prototype are reported by nothing and written down by nothing, and this will not find them.
 ---complain_if_deaf says so in the log at startup, and that is deliberately all it does.
+---
+---Not quite nothing finds such a belt, though. Judging one means looking at the belts around
+---it, and look() writes down everything it looks at, so an unheard belt that feeds a belt
+---somebody builds -- or that shares a target with one, or is an underground or linked partner
+---of one -- is picked up on the way past. What is never picked up that way is a belt other
+---belts merely feed into, since building into something does not change that something's own
+---answer. refreshPosition reaches those, because it judges everything within a tile and a
+---half instead of following the joins. Four tests in test/ft/created.lua measure which is
+---which.
 function rescan_slice()
   local state = storage.rescan
   if state == nil then state = {} storage.rescan = state end

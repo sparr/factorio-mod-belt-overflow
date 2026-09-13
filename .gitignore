@@ -1,2 +1,6 @@
-node_modules/
+# Without a trailing slash, so that a symlink of this name is ignored as well as a real
+# directory. Working in a git worktree means node_modules is not there, and linking the one
+# from the main checkout is the obvious way to run the suite -- a link that the trailing
+# slash did not match, and which duly got committed once.
+node_modules
 test/integration/env/

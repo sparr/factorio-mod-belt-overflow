@@ -22,8 +22,13 @@ gap below that the events cannot close is a delay rather than a permanent wrong 
 The one exception, and it is not listed below because it is somebody else's doing rather than
 this mod's: a prototype whose `created_effect` another mod has assigned over instead of
 appended to is never heard from, and the reading will not find it either, because the reading
-goes over belts this mod has met rather than searching the ground. That is a permanent wrong
-answer, and all the mod does about it is name the prototype in the log at startup.
+goes over belts this mod has met rather than searching the ground. All the mod does about it is
+name the prototype in the log at startup.
+
+Such a belt is still picked up if a belt it feeds is built beside it, or another belt into the
+same belt, or if anybody names the spot — judging a belt writes down the belts around it. What
+is not picked up is a lone one, or one that is only ever fed into.
+`doc/hearing-without-being-told.md` has the measured table.
 
 The whole map is also read outright when the mod is added to a save and when the mod set or
 a mod version changes, and a mod that does something the events do not describe — wires a

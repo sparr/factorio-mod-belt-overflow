@@ -399,6 +399,105 @@ describe("a belt destroyed without a word", function()
   end)
 end)
 
+describe("a belt the mod has never heard of", function()
+  -- There is one way for this to happen: another mod assigning over the created_effect on a
+  -- prototype instead of appending to it, so belts made from it are reported by nothing. The
+  -- background reading will not find them either, since it goes over what has been written
+  -- down rather than searching the ground.
+  --
+  -- It is not quite true that nothing can find them, though, and the difference is worth
+  -- pinning down. Judging a belt means looking at the belts around it, and every belt looked
+  -- at is written down. So an unheard belt standing in the right relation to a belt that *is*
+  -- heard gets picked up as a side effect of that one being judged.
+  --
+  -- Forgetting a belt is how that is arranged here. It leaves the mod in exactly the state it
+  -- would be in for a belt it had never heard of: not written down, and not watched.
+  ---@param entity LuaEntity
+  local function forget(entity)
+    for _, here in pairs(storage.belt_positions or {}) do
+      here[entity.unit_number] = nil
+    end
+    storage.terminal_belts[entity.unit_number] = nil
+    for _, here in pairs(storage.belt_positions or {}) do
+      assert.is_nil(here[entity.unit_number], "the belt is still written down")
+    end
+  end
+
+  ---@param entity LuaEntity
+  ---@return boolean
+  local function remembered(entity)
+    for _, here in pairs(storage.belt_positions or {}) do
+      if here[entity.unit_number] ~= nil then return true end
+    end
+    return false
+  end
+
+  it("is found again when something it feeds is built beside it", function()
+    local feeder = conjure("transport-belt", 0, 0, E)
+    after_ticks(1, function()
+      assert.is_true(remembered(feeder), "it was never written down, so this proves nothing")
+      forget(feeder)
+      -- Something for it to feed. Judging this one looks at whatever feeds it, and looking at
+      -- a belt is what writes it down.
+      conjure("transport-belt", 1, 0, E)
+    end)
+    after_ticks(2, function()
+      assert.is_true(remembered(feeder),
+        "a belt the mod had lost was not picked up by building the belt it feeds")
+    end)
+  end)
+
+  it("is found again when another belt into the same place is built", function()
+    -- Two feeders into one belt, which is the side load the mod cares about: each of them
+    -- changes the other's answer, so judging one looks at the other.
+    local first = conjure("transport-belt", 0, 10, E)
+    conjure("transport-belt", 1, 10, E)
+    after_ticks(1, function()
+      assert.is_true(remembered(first), "it was never written down, so this proves nothing")
+      forget(first)
+      conjure("transport-belt", 1, 9, defines.direction.south)
+    end)
+    after_ticks(2, function()
+      assert.is_true(remembered(first),
+        "a belt the mod had lost was not picked up by building another into the same belt")
+    end)
+  end)
+
+  it("is found when any mod names the spot, which is the wider net", function()
+    -- refreshPosition judges every belt within a tile and a half rather than following the
+    -- joins, so it reaches the ones the neighbour check does not -- including a belt that
+    -- other belts merely feed. It is what the remote calls and belt-overflow-changed do, and
+    -- what the destruction notice does with the position it remembered, so it is also how a
+    -- lost belt gets picked up when a neighbour of it is taken away.
+    local target = conjure("transport-belt", 1, 30, E)
+    after_ticks(1, function()
+      assert.is_true(remembered(target), "it was never written down, so this proves nothing")
+      forget(target)
+      script.raise_event("belt-overflow-changed", { position = world.at(1, 30) })
+      assert.is_true(remembered(target),
+        "naming the spot did not pick up the belt standing on it")
+    end)
+  end)
+
+  it("is not found when all that is built is something feeding it", function()
+    -- The limit, and it is worth having written down rather than discovered later. Judging a
+    -- belt looks at what feeds it and at the other feeders of what it feeds, but never at
+    -- what it feeds. Building into an unheard belt therefore tells the mod nothing about it,
+    -- because that belt's own answer has not changed.
+    local target = conjure("transport-belt", 1, 20, E)
+    after_ticks(1, function()
+      assert.is_true(remembered(target), "it was never written down, so this proves nothing")
+      forget(target)
+      conjure("transport-belt", 0, 20, E)
+    end)
+    after_ticks(2, function()
+      assert.is_false(remembered(target),
+        "this passing would be good news: building a belt into a lost one has started "
+        .. "picking it up, and the note above is out of date")
+    end)
+  end)
+end)
+
 describe("a loader itself", function()
   it("is never watched, whatever is or is not in front of it", function()
     -- The mod has no opinion about loaders and must not acquire one by accident. A loader

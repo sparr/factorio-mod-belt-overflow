@@ -475,11 +475,34 @@ If another mod replaces the field rather than appending to it, belts of that pro
 never heard of at all. `complain_if_deaf` names them in the log at startup, and that is the
 whole of the response.
 
-**This is the one place the mod now simply breaks rather than degrading**, and it is a
-choice. Every build event has gone, so the trigger is the only creation notice there is; and
-the background reading walks what has been written down, so a belt that was never written
-down is never revisited either. A clobbered prototype means belts that the mod does not know
-exist, indefinitely.
+**This is the one place the mod now breaks rather than degrading**, and it is a choice. Every
+build event has gone, so the trigger is the only creation notice there is; and the background
+reading walks what has been written down, so a belt that was never written down is not
+revisited either.
+
+It is not quite true that nothing can find such a belt, and the difference is worth knowing,
+because it decides how bad the failure looks in practice. Judging a belt means looking at the
+belts around it, and every belt looked at is written down. So an unheard belt standing in the
+right relation to one that *is* heard gets picked up as a side effect. Measured, in
+`test/ft/created.lua`, by forgetting a belt and seeing what picks it up again:
+
+| what happens next to it | picked up |
+| --- | --- |
+| a belt it feeds is built | yes |
+| another belt into the same belt is built | yes |
+| a belt that feeds *it* is built | **no** |
+| anybody names the spot, by remote call or `belt-overflow-changed` | yes |
+
+The third line is the shape of the hole. `check_and_update_neighborhood` looks at what feeds a
+belt, and at the other feeders of what it feeds, and at an underground or linked partner --
+but never at what the belt feeds, because building into something does not change that
+something's own answer. `refreshPosition` is the wider net: it judges every belt within a tile
+and a half rather than following the joins, which is why naming the spot reaches a belt the
+neighbour check cannot, and why a belt being *removed* nearby picks up its neighbours too.
+
+So a clobbered prototype in the middle of a working factory will largely be papered over by
+ordinary building going on around it. One standing on its own will not be, and that is the
+case that stays wrong indefinitely.
 
 Both of the obvious cushions were considered and both were dropped. Keeping the chunk walk as
 a fallback means carrying a second reading and a second set of state for it for ever, to serve

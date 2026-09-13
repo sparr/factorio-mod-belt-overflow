@@ -140,4 +140,53 @@ describe("a belt that has buried itself in its own overflow", function()
           put, world.on_belts(line), world.loose()))
     end)
   end)
+
+  it("does not hand the belt behind its own item back either", function()
+    -- Moving the hand back solves nothing on its own, because the same thing happens
+    -- again one belt further up: the reading takes an item off the belt behind, which
+    -- makes a gap on it, and that gap is the nearest room there is -- nearer than any bare
+    -- ground -- so the item goes straight back into it. One belt takes an item off and
+    -- puts it back, round and round, while the dead end in front is never emptied at all.
+    --
+    -- What let it run was the check for the item coming back. It counted what was riding
+    -- on the dead end, which is the right belt to count while the hand is still there and
+    -- the wrong one the moment it moves: an item landing on the belt behind changed
+    -- nothing on the dead end, so every one of those spills was called a success.
+    --
+    -- Found on a megabase -- an underground entrance on Aquilo, both lanes full, the hand
+    -- one belt back, 148 spills in a row landing on that same belt a tile away and not one
+    -- of them noticed. The belt sat full through all three rounds of the audit.
+    --
+    -- Ground near the end is built over so that the belt is the nearest room and the hand
+    -- is driven back at once; ground further up the line is left open, so a hand that
+    -- keeps moving back reaches somewhere it can actually put things down. A hand that
+    -- sticks never gets there and nothing reaches the ground at all.
+    local line = {}
+    for n = 0, 9 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
+    for dx = 8, 12 do
+      for dy = -3, 3 do
+        if dy ~= 0 or dx > 9 then
+          world.place("steel-chest", dx, dy, defines.direction.north)
+        end
+      end
+    end
+    world.refresh()
+    local dead_end = line[#line]
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill(line) end)
+    end
+
+    after_ticks(world.FEED + world.SETTLE + 600, function()
+      local record = storage.terminal_belts[dead_end.unit_number]
+      assert.is_not_nil(record, "the dead end was never watched")
+      assert.is_true(world.loose() > 0,
+        ("nothing at all reached the ground in %d ticks: the line is handing the same "
+          .. "item round and round"):format(world.FEED + world.SETTLE + 600))
+      -- and nothing was lost or made while it went round
+      assert.are.equal(put, world.on_belts(line) + world.loose(),
+        ("%d items went on; %d are on the line and %d on the ground"):format(
+          put, world.on_belts(line), world.loose()))
+    end)
+  end)
 end)

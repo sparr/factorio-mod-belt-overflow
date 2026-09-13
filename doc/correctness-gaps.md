@@ -72,6 +72,30 @@ through its whole 120-tick window where the version before the rolling look had 
 second brings it to 4. The suite could not have caught it: its world is small enough that the
 whole watch list is walked every tick whatever the cycle is set to.
 
+This is now the only thing a megabase audit finds. Across two Space Age saves of some 67,000
+belts each, six rounds between them reported five full ends that neither moved nor shed,
+of four belts -- one on Vulcanus, one on Fulgora, one on Gleba and one on a space platform.
+None appeared in more than one round of its save. Two of the four were then watched tick by
+tick, and both are this gap.
+
+The platform one is the plainest. Its lane had been empty long enough for the backoff to
+reach the cap, so it was on a 60 tick beat with its last reading 44 ticks behind it. An item
+arrived and reached the end of the lane about ten ticks later, where it stood. The next
+reading came 16 ticks after that, and only wrote down where the front was sitting, because
+there was nothing to compare against -- the lane had been empty at the reading before. The
+one after it, eight ticks later on the beat a busy belt gets, found the item where it had
+left it and shed it. So the whole delay is the cap, plus one interval to have something to
+compare against, and none of it is in the rate: from the first reading on, that belt was
+being emptied as fast as anything arrived.
+
+A backoff bounded by how long a lane takes to fill rather than by a flat cap would shorten
+it: a lane found empty cannot present a stopped item at the end until the belt has carried
+one along its length, which is 32 ticks on a yellow belt and 11 on an express one. It is not
+obviously worth it. On the two belts measured the bound would have been reached only a tick
+or two before the cap was, because neither lane filled from truly empty -- an item arrived
+partway along -- and it would double what every empty belt on the map costs. The cap is the
+dial, and this is what turning it would buy.
+
 **Deliberate.** It is what makes the cost of watching a map depend on how often the list may
 be walked rather than on how long the list is.
 

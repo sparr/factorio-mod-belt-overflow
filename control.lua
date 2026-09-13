@@ -280,6 +280,36 @@ local function items_on(entity)
   return total
 end
 
+---Everything riding on the belts a spill from this reading could come straight back onto.
+---
+---Two belts, not one, once the hand has moved back up the line: the dead end the item is
+---aimed past, and the belt the item was just taken from. Spilling looks outward for
+---somewhere with room, and the room it finds first can be the very gap this reading has
+---this moment made on the belt behind -- so one belt takes the item off and puts it back,
+---round and round, while the dead end in front is never emptied at all.
+---
+---Measured on a megabase: an underground entrance on Aquilo with both lanes full, the hand
+---parked one belt back, and 148 spills in a row landing on that same belt a tile away.
+---Counting the dead end alone saw none of them, so every one was called a success and the
+---belt sat there full for the whole run.
+---
+---Two is enough even when the hand is several belts back. The belts between the two are
+---packed -- that is why the hand moved past them -- and the slot this reading has just
+---cleared on the source is emptied before the spill goes looking, in the same tick, so it
+---is the nearest room on any belt of this line. A gap on a jammed line fills from behind,
+---not from ahead, so it cannot have drifted onto a belt in between by the time the spill
+---searches.
+---@param entity BeltLikeEntity the belt the item is aimed past
+---@param source BeltLikeEntity? the belt it was taken from, when that is another belt
+---@return integer
+local function items_on_either(entity, source)
+  local total = items_on(entity)
+  if source and source ~= entity and source.valid then
+    total = total + items_on(source)
+  end
+  return total
+end
+
 ---The belt feeding this one, if there is exactly one worth following back to.
 ---
 ---Used when a dead end has buried itself: what comes off it has to come from somewhere, and
@@ -796,7 +826,7 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
               -- is how a belt on a crowded space platform went round this loop for
               -- ever without ever losing an item.
               local returned = false
-              local before_anywhere = items_on(entity)
+              local before_anywhere = items_on_either(entity, source)
               if not placed then
                 local before = before_anywhere
                 local made = entity.surface.spill_item_stack{
@@ -811,7 +841,7 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                   terminal_belt.piles[line] = made[1]
                   landed_at = made[1].position
                 end
-                returned = items_on(entity) > before
+                returned = items_on_either(entity, source) > before
                 -- An empty answer is taken to mean a belt is carrying it away.
                 --
                 -- Spilling makes an entity for what lands on the ground and nothing at

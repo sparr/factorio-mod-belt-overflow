@@ -98,3 +98,51 @@ and it also seals the belt's input: nothing is pushed onto it by the belt behind
 packs instead, though a scripted `insert_at_back` still lands on it. The transcript from
 2.1.17 is kept here as `stopped-transcript-2.1.17.txt`, and the findings are folded into
 the notice-delay entry of `doc/correctness-gaps.md`.
+
+## A spill that never returns
+
+```
+test/probe/freeze.sh
+```
+
+`bo-freeze` is the repro for an engine bug rather than a question about one.
+`spill_item_stack` with no `max_radius` does not return when nothing in the surface's
+generated chunks will take the item: not slowly, not with an error, but never. It runs the
+console commands in `bo-freeze/commands.lua` verbatim, one per tick, writing a line on both
+sides of each, so that "the last one never comes back" is a missing line in a transcript. The game is killed after forty-five seconds and that is the expected result; a
+run where every command returns means the engine has been fixed, and the script says so.
+
+Two scenarios, both of which hang: `vanilla` drowns every generated chunk of a surface of its
+own and wants no expansion, and `platform` takes the floor off a space platform, which is how
+this was found.
+
+It is not about platforms, which was the first guess. Drowning every generated chunk of an
+ordinary Nauvis save hangs identically; `deepwater` and `empty-space` send the search to the
+same spot; and no chunks are generated to look further, the count being the same on both
+sides of every call that returns. What is left is "no valid position in the generated
+chunks", and a platform is only the easiest way to arrange it.
+
+Six variants of the same call on the same floorless platform, each in its own session,
+killed after 45 seconds if it had not returned:
+
+| `max_radius` | `allow_belts` | `use_start_position_on_failure` | result |
+|---|---|---|---|
+| 8 | default | default | returned, made 1 |
+| 8 | `false` | default | returned, made 1 |
+| none | default | default | **never returned** |
+| none | `false` | default | **never returned** |
+| none | `false` | `false` | **never returned** |
+| none | `true` | `false` | **never returned** |
+
+So `max_radius` is the whole of what decides it. Neither `allow_belts` nor
+`use_start_position_on_failure` makes any difference, and the latter at its default of
+`true` does not save the call: whatever the fallback does, the search in front of it never
+finishes. What that default does do is put the item down at the aimed spot regardless of
+what is there -- on deepwater, in the island fixture of `spill.sh` -- which is why this mod
+passes `false` and reads an empty answer as "nowhere at all".
+
+This mod meets the hang by passing a ceiling of 32 tiles whenever the player has not set a
+reach. If a later version of the game makes every command return, that ceiling can go back
+to being the player's setting alone and `SPILL_CEILING` can be deleted.
+
+Reported to the developers on 2026-09-14.

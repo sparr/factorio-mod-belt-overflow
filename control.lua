@@ -865,7 +865,10 @@ end
 ---engine itself consults, and measured on all 28 water tiles in 2.1.17 it answers exactly
 ---when a spill lands and when it does not -- see test/probe/water-transcript-2.1.17.txt.
 ---Every tile wearing it also wears the water layer, so this only ever narrows the rule.
-
+---
+---It also picks out exactly the tiles a player cannot walk on: across those 28, the item
+---layer and the player layer never disagree. That is how this is described to a player,
+---and it is the reading to check first if the rule is ever reported wrong.
 ---
 ---A hole is asked about first, because a hole wears the item layer as well as its own.
 ---@param surface LuaSurface

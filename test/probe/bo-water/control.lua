@@ -48,7 +48,10 @@ script.on_init(function()
     local mask = proto.collision_mask and proto.collision_mask.layers or {}
     -- Either layer, so the two sets can be compared: the rule asks about water_tile
     -- today and the question is whether it should be asking about item instead.
-    if mask.water_tile or mask.item then watery[#watery + 1] = name end
+    -- Every tile that wears any of the three, so the three sets can be compared. The
+    -- README tells a player the rule is "tiles you cannot walk on", which is only honest if
+    -- player and item name the same set.
+    if mask.water_tile or mask.item or mask.player then watery[#watery + 1] = name end
   end
   table.sort(watery)
 

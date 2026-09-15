@@ -275,3 +275,10 @@ So the layer to ask about is `item`, not `water_tile`. Every tile wearing `item`
 `water_tile` too, so the change only ever narrows the rule -- and what it narrows away is
 Fulgora's oil oceans, all of Gleba's wetlands and the shallow edges of Nauvis lakes, none of
 which lose an item that is put on them.
+
+One more layer agrees with `item` exactly. Across all 28 tiles wearing any of `water_tile`,
+`item` or `player`, not one wears `item` without `player` or `player` without `item` -- so
+the rule the mod applies is the same rule as **water you cannot walk on**. That is worth
+knowing twice over: it is how the behaviour is described to a player, who can check it by
+walking at the tile, and it is a second reading of the same question that a future version
+of the game could break without breaking the first.

@@ -1,0 +1,63 @@
+bo-water on 2.1.17
+
+tile                         item  water  player ground lava  outofmap spaceish
+ammoniacal-ocean             yes   yes    yes    -      -     -        -
+ammoniacal-ocean-2           yes   yes    yes    -      -     -        -
+brash-ice                    yes   yes    yes    -      -     -        -
+deepwater                    yes   yes    yes    -      -     -        -
+deepwater-green              yes   yes    yes    -      -     -        -
+empty-space                  yes   yes    yes    yes    -     -        yes
+gleba-deep-lake              yes   yes    yes    -      -     -        -
+lava                         yes   yes    yes    -      yes   -        -
+lava-hot                     yes   yes    yes    -      yes   -        -
+oil-ocean-deep               -     yes    -      -      -     -        -
+oil-ocean-deep-2             -     yes    -      -      -     -        -
+oil-ocean-shallow            -     yes    -      -      -     -        -
+oil-ocean-shallow-2          -     yes    -      -      -     -        -
+out-of-map                   yes   yes    yes    yes    -     yes      -
+water                        yes   yes    yes    -      -     -        -
+water-green                  yes   yes    yes    -      -     -        -
+water-mud                    -     yes    -      -      -     -        -
+water-shallow                -     yes    -      -      -     -        -
+water-wube                   yes   yes    yes    -      -     -        -
+wetland-blue-slime           -     yes    -      -      -     -        -
+wetland-dead-skin            -     yes    -      -      -     -        -
+wetland-green-slime          -     yes    -      -      -     -        -
+wetland-jellynut             -     yes    -      -      -     -        -
+wetland-light-dead-skin      -     yes    -      -      -     -        -
+wetland-light-green-slime    -     yes    -      -      -     -        -
+wetland-pink-tentacle        -     yes    -      -      -     -        -
+wetland-red-tentacle         -     yes    -      -      -     -        -
+wetland-yumako               -     yes    -      -      -     -        -
+
+tile                         create_entity spill_lands  collides_item
+ammoniacal-ocean             yes          no           yes       
+ammoniacal-ocean-2           yes          no           yes       
+brash-ice                    yes          no           yes       
+deepwater                    yes          no           yes       
+deepwater-green              yes          no           yes       
+empty-space                  yes          no           yes       
+gleba-deep-lake              yes          no           yes       
+lava                         no           no           yes       
+lava-hot                     no           no           yes       
+oil-ocean-deep               yes          yes (1)      no        
+oil-ocean-deep-2             yes          yes (1)      no        
+oil-ocean-shallow            yes          yes (1)      no        
+oil-ocean-shallow-2          yes          yes (1)      no        
+out-of-map                   yes          no           yes       
+water                        yes          no           yes       
+water-green                  yes          no           yes       
+water-mud                    yes          yes (1)      no        
+water-shallow                yes          yes (1)      no        
+water-wube                   yes          no           yes       
+wetland-blue-slime           yes          yes (1)      no        
+wetland-dead-skin            yes          yes (1)      no        
+wetland-green-slime          yes          yes (1)      no        
+wetland-jellynut             yes          yes (1)      no        
+wetland-light-dead-skin      yes          yes (1)      no        
+wetland-light-green-slime    yes          yes (1)      no        
+wetland-pink-tentacle        yes          yes (1)      no        
+wetland-red-tentacle         yes          yes (1)      no        
+wetland-yumako               yes          yes (1)      no        
+
+DONE

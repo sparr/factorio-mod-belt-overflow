@@ -870,7 +870,15 @@ end
 ----- by which tiles the thing is touching -- so an item is only taken by what it is actually
 ---up against, and one that landed square in the middle of its tile is up against nothing.
 ---
----A hole is asked about first, because a hole answers to the water layer as well as its own.
+---What counts as water is the item layer, not the water layer. The water layer is worn by
+---a great deal that holds an item perfectly well: Fulgora's oil oceans, every one of
+---Gleba's wetlands, and Nauvis shallow water and mud. Asking about it destroyed overflow on
+---three planets that the game would have left lying there. The item layer is what the
+---engine itself consults, and measured on all 28 water tiles in 2.1.17 it answers exactly
+---when a spill lands and when it does not -- see test/probe/water-transcript-2.1.17.txt.
+---Every tile wearing it also wears the water layer, so this only ever narrows the rule.
+---
+---A hole is asked about first, because a hole wears the item layer as well as its own.
 ---@param surface LuaSurface
 ---@param at MapPosition
 ---@return "water"|"void"|nil
@@ -879,7 +887,7 @@ local function hazard_beside(surface, at)
     local ground = surface.get_tile(tile[1], tile[2])
     if ground.valid then
       if ground.collides_with("empty_space") then return "void" end
-      if ground.collides_with("water_tile") then return "water" end
+      if ground.collides_with("item") then return "water" end
     end
   end
   return nil
@@ -1467,12 +1475,16 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
             -- one deliberate way this mod destroys an item, and it wants to stay that way,
             -- which is why it is asked of the aimed tile and of nothing else.
             --
-            -- And not a hole in the world, which answers to water_tile as well. A hole is
+            -- Water here means the item layer rather than the water layer, for the reason
+            -- set out at hazard_beside: the water layer is worn by oil oceans, wetlands
+            -- and shallow water, all of which hold an item quite happily.
+            --
+            -- And not a hole in the world, which wears the item layer as well. A hole is
             -- either the edge of a space platform, where what goes over it is thrown clear
             -- and drifts away, or something only another mod can arrange, where the item
             -- is kept. Neither is a lake, and asking about water alone quietly took both
             -- of those over until two tests said so.
-            if aimed_at.valid and aimed_at.collides_with("water_tile")
+            if aimed_at.valid and aimed_at.collides_with("item")
                 and not aimed_at.collides_with("empty_space") then
               placed = true
             end

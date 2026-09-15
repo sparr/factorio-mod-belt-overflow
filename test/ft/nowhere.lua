@@ -149,12 +149,12 @@ describe("a belt running straight into water", function()
   local LAKE_EDGE = 6
 
   ---Water from `from` tiles east of the belt outward, land between.
-  local function shore(from)
+  local function shore(from, what)
     local belt = world.place("transport-belt", 0, 0, E)
     local water = {}
     for dx = from, LAKE_EDGE do
       for dy = -LAKE_EDGE, LAKE_EDGE do
-        water[#water + 1] = { name = "deepwater", position = world.at(dx, dy) }
+        water[#water + 1] = { name = what or "deepwater", position = world.at(dx, dy) }
       end
     end
     world.surface().set_tiles(water)
@@ -188,6 +188,27 @@ describe("a belt running straight into water", function()
         ("%d items were put down on the bank instead of going in"):format(world.loose()))
       assert.is_true(world.on_belts({ belt }) < put,
         "the belt kept everything, so nothing was shed at all")
+    end)
+  end)
+
+  it("makes a heap on shallow water, which holds an item fine", function()
+    -- Not every tile that answers to the water layer swallows what is put on it. Shallow
+    -- water and mud here, Fulgora's oil oceans and all of Gleba's wetlands elsewhere, hold
+    -- an item exactly as dry ground does -- measured on all 28 of them in
+    -- test/probe/water-transcript-2.1.17.txt. Asking about the water layer destroyed
+    -- overflow on three planets that the game would have left lying there, so the rule asks
+    -- about the item layer instead, and this is the tile that tells the two apart.
+    local belt = shore(1, "water-shallow")
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0, "nothing was put down on the shallow water at all")
+      assert.are.equal(put, world.on_belts({ belt }) + world.loose(),
+        ("%d went on; %d on the belt and %d on the ground, so %d went under"):format(
+          put, world.on_belts({ belt }), world.loose(),
+          put - world.on_belts({ belt }) - world.loose()))
     end)
   end)
 

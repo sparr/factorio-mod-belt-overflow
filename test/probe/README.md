@@ -248,3 +248,30 @@ reach. If a later version of the game makes every command return, that ceiling c
 to being the player's setting alone and `SPILL_CEILING` can be deleted.
 
 Reported to the developers on 2026-09-14.
+
+## Which water an item can lie on
+
+`water.sh`, transcript in `water-transcript-2.1.17.txt`. Needs Space Age.
+
+The mod destroys an overflow that comes to rest against water, and it used to ask the tile
+whether it wore the `water_tile` collision layer. A great deal more than a lake wears it.
+Every tile that does, asked two ways -- can an `item-on-ground` be made on it, and does a
+spill aimed at it leave anything behind:
+
+| swallows an item | holds it |
+|---|---|
+| `water`, `water-green`, `water-wube`, `deepwater`, `deepwater-green` | `water-shallow`, `water-mud` |
+| `lava`, `lava-hot` | `oil-ocean-shallow`, `oil-ocean-deep` (and their `-2` variants) |
+| `ammoniacal-ocean`, `brash-ice`, `gleba-deep-lake` | all thirteen `wetland-*` |
+| `empty-space`, `out-of-map` | |
+
+Both readings agree with each other on all 28 tiles, and both agree exactly with one thing
+in the prototype: whether the tile also wears the `item` layer. Base leaves it off shallow
+water with the comment "allow egg items in water". `lava` is the only disagreement between
+the two readings, and only in that `create_entity` refuses on it as well, so it falls on the
+swallowing side either way.
+
+So the layer to ask about is `item`, not `water_tile`. Every tile wearing `item` wears
+`water_tile` too, so the change only ever narrows the rule -- and what it narrows away is
+Fulgora's oil oceans, all of Gleba's wetlands and the shallow edges of Nauvis lakes, none of
+which lose an item that is put on them.

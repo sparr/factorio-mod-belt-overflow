@@ -1,0 +1,8 @@
+{
+  "name": "bo-water",
+  "version": "0.0.1",
+  "title": "which water an item can lie on",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base", "space-age"]
+}

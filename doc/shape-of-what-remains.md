@@ -273,8 +273,16 @@ a case nobody has observed.
 1. **Minting items.** Nothing does this. It is first because it is the failure to keep out,
    and because the last of it was found only by counting items in and out rather than by
    looking at where they ended up.
-2. **Losing items.** Nothing does this either, now. A belt with nowhere at all to put an
+2. **Losing items.** Nothing does this by accident. A belt with nowhere at all to put an
    overflow keeps it, and whether anything took an overflow is known rather than guessed.
+   What the mod does destroy, it destroys on purpose: an overflow aimed into water or
+   resting against it slides in, and one against the edge of a space platform goes over it.
+   Both are the game's own answer for an item put there, and the water they apply to is
+   water that will not hold an item -- not Fulgora's oil oceans, Gleba's wetlands or the
+   shallow edge of a Nauvis lake, all of which hold one as dry ground does. Asking about the
+   water collision layer rather than the item layer had the mod destroying overflow on three
+   planets that the game would have left lying, which is the nearest this has come to
+   losing something.
 3. **Stopping the game.** Nothing does this, and it is on the list because something nearly
    did: an unbounded spill on a surface with nowhere on it never returns. Worked around by
    always passing a bound, and the bound is the only thing standing between this mod and a

@@ -1,0 +1,8 @@
+{
+  "name": "bo-index",
+  "version": "0.0.1",
+  "title": "what it costs to find the belt beside a spilled item",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

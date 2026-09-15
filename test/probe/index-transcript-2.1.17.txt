@@ -1,0 +1,57 @@
+bo-index on 2.1.17
+field: 3072 belts, 1536 chests over 96x96 tiles
+index: 3072 tiles written
+  building it from a bare map took Duration: 4.222818ms
+2000 sample landings, 5 rounds each
+
+round 1
+  baseline      found=637    each Duration: 0.000252ms
+  point x1      found=960    each Duration: 0.001429ms
+  point x3      found=1910   each Duration: 0.004072ms
+  area x1       found=1910   each Duration: 0.002065ms
+  index x3      found=1910   each Duration: 0.000606ms
+  real point    found=1099   each Duration: 0.003123ms
+  real area     found=1099   each Duration: 0.001882ms
+  real index    found=1099   each Duration: 0.000515ms
+
+round 2
+  baseline      found=637    each Duration: 0.000241ms
+  point x1      found=960    each Duration: 0.001511ms
+  point x3      found=1910   each Duration: 0.004366ms
+  area x1       found=1910   each Duration: 0.001538ms
+  index x3      found=1910   each Duration: 0.000587ms
+  real point    found=1099   each Duration: 0.003317ms
+  real area     found=1099   each Duration: 0.001769ms
+  real index    found=1099   each Duration: 0.000509ms
+
+round 3
+  baseline      found=637    each Duration: 0.000239ms
+  point x1      found=960    each Duration: 0.001589ms
+  point x3      found=1910   each Duration: 0.004386ms
+  area x1       found=1910   each Duration: 0.002387ms
+  index x3      found=1910   each Duration: 0.000565ms
+  real point    found=1099   each Duration: 0.004097ms
+  real area     found=1099   each Duration: 0.001705ms
+  real index    found=1099   each Duration: 0.000548ms
+
+round 4
+  baseline      found=637    each Duration: 0.000246ms
+  point x1      found=960    each Duration: 0.001593ms
+  point x3      found=1910   each Duration: 0.004920ms
+  area x1       found=1910   each Duration: 0.001544ms
+  index x3      found=1910   each Duration: 0.000571ms
+  real point    found=1099   each Duration: 0.003222ms
+  real area     found=1099   each Duration: 0.001820ms
+  real index    found=1099   each Duration: 0.000658ms
+
+round 5
+  baseline      found=637    each Duration: 0.000270ms
+  point x1      found=960    each Duration: 0.001732ms
+  point x3      found=1910   each Duration: 0.004167ms
+  area x1       found=1910   each Duration: 0.001892ms
+  index x3      found=1910   each Duration: 0.000564ms
+  real point    found=1099   each Duration: 0.003344ms
+  real area     found=1099   each Duration: 0.001945ms
+  real index    found=1099   each Duration: 0.000544ms
+
+DONE

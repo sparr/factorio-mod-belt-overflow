@@ -158,3 +158,93 @@ What it found, in the order it matters:
   differ in whether "nowhere" is reported or papered over.
 
 The transcript from 2.1.17 is kept here as `spill-transcript-2.1.17.txt`.
+
+## What it costs to find the belt beside a spilled item
+
+```
+test/probe/index.sh
+```
+
+An overflow that has landed on the ground wants moving onto a belt if one is touching the
+tile it landed on. Spilled items sit on a grid of about a third of a tile, so on each axis an
+item is in the low third, the middle third or the high third: middle on both axes means no
+belt is touching it, one edge means one neighbouring tile, a corner means three. Over the
+nine combinations that averages sixteen ninths, about 1.8 tiles to look at per overflow.
+
+`bo-index` times the three ways of looking, over a field of 3,072 belts and 1,536 chests on
+96 by 96 tiles, five interleaved rounds of 2,000 landings each. Net of an arithmetic-only
+baseline, on 2.1.17:
+
+| way of looking | per landing |
+|---|---|
+| three point queries | 4.13 us |
+| one area query over the 2x2 block | 1.64 us |
+| a point query per edge, an area query per corner | 1.57 us |
+| three index lookups | 0.33 us |
+| index lookups over the real spread | 0.31 us |
+
+So **one area query beats three point queries by 2.5x**, and **an index beats the best
+`find_entities_filtered` strategy by 5.2x**. The index costs **4.01 bytes of save per belt**,
+measured the way `size.sh` measures, which is about 269KB on the 66,981 belt-likes
+`census.sh` counts on a real Space Age save, and beside the 3.8 bytes the mod already spends
+remembering where each belt stands. Building one from a bare map costs about 1.2 us a belt,
+which only matters on a full rebuild, since every build and every destroy is already heard.
+
+The absolute stake is small -- about 1.3 us per landed overflow -- so this is a question of
+which cost is preferred rather than a bottleneck. What the index buys beyond the speed is
+that `find_entities_filtered` leaves the overflow path entirely.
+
+Two things an index has to get right, neither of which the query approaches have to think
+about: a lookup must check `valid`, because `on_object_destroyed` arrives a tick after the
+belt has gone, and an erase must check that the entry still names the belt being erased, or
+a fast replace will have the old belt's late notice delete the new belt's entry.
+
+The transcript from 2.1.17 is kept here as `index-transcript-2.1.17.txt`.
+
+## A spill that never returns
+
+```
+test/probe/freeze.sh
+```
+
+`bo-freeze` is the repro for an engine bug rather than a question about one.
+`spill_item_stack` with no `max_radius` does not return when nothing in the surface's
+generated chunks will take the item: not slowly, not with an error, but never. It runs the
+console commands in `bo-freeze/commands.lua` verbatim, one per tick, writing a line on both
+sides of each, so that "the last one never comes back" is a missing line in a transcript. The game is killed after forty-five seconds and that is the expected result; a
+run where every command returns means the engine has been fixed, and the script says so.
+
+Two scenarios, both of which hang: `vanilla` drowns every generated chunk of a surface of its
+own and wants no expansion, and `platform` takes the floor off a space platform, which is how
+this was found.
+
+It is not about platforms, which was the first guess. Drowning every generated chunk of an
+ordinary Nauvis save hangs identically; `deepwater` and `empty-space` send the search to the
+same spot; and no chunks are generated to look further, the count being the same on both
+sides of every call that returns. What is left is "no valid position in the generated
+chunks", and a platform is only the easiest way to arrange it.
+
+Six variants of the same call on the same floorless platform, each in its own session,
+killed after 45 seconds if it had not returned:
+
+| `max_radius` | `allow_belts` | `use_start_position_on_failure` | result |
+|---|---|---|---|
+| 8 | default | default | returned, made 1 |
+| 8 | `false` | default | returned, made 1 |
+| none | default | default | **never returned** |
+| none | `false` | default | **never returned** |
+| none | `false` | `false` | **never returned** |
+| none | `true` | `false` | **never returned** |
+
+So `max_radius` is the whole of what decides it. Neither `allow_belts` nor
+`use_start_position_on_failure` makes any difference, and the latter at its default of
+`true` does not save the call: whatever the fallback does, the search in front of it never
+finishes. What that default does do is put the item down at the aimed spot regardless of
+what is there -- on deepwater, in the island fixture of `spill.sh` -- which is why this mod
+passes `false` and reads an empty answer as "nowhere at all".
+
+This mod meets the hang by passing a ceiling of 32 tiles whenever the player has not set a
+reach. If a later version of the game makes every command return, that ceiling can go back
+to being the player's setting alone and `SPILL_CEILING` can be deleted.
+
+Reported to the developers on 2026-09-14.

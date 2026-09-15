@@ -1,16 +1,29 @@
 # factorio-mod-belt-overflow
 A mod for the game Factorio, causing full belts to overflow at the end.
 
+## What?
+
 Whenever items on a belt are unable to proceed ahead smoothly, they will fall off the belt onto a nearby tile. That tile might be empty, or it could be onto another belt, wreaking havoc on your production line.
 
 Items can fall off at the end of a series of belts (and splitters and underground belts), at a side loading location, at a splitter being used to combine two belts, and a few other places that items can get stuck.
 
+Items that spill near unwalkable tiles (ocean, lava, etc) will fall in and be lost. Items that spill near the edge of a space platform will fall off and be lost.
+
+## Settings
+
+* **Belt Overflow Indicators** Draw red highlights over belts that have the potential to overflow. Default off.
+* **Overflow Spill Reach** How many tiles an overflowing item may be carried to find somewhere it fits. 0 uses the default set by the mod. Default 0.
+* **Overflow Lands In Stacks** Spill items into item stacks instead of individual items, so 900 iron plates take up 1 tile instead of 100 tiles. A heap covers less ground, so it reaches a nearby belt more slowly. Default off.
+
+## This is impossible!?
+
 Suggested approaches for avoiding overflowing belts:
-* Ensure demand exceeds supply, more assemblers than furnaces
-* Put chests at overflow points
+* Ensure demand exceeds supply, e.g. more assemblers than furnaces
+* Use buffer chests
+  * Monitor them with alarm circuits
 * Return unused materials back to the main bus
 * Pull items directly from your main bus
-* Use logisitic bots
+* Use logistic bots
 * Use belt loops everywhere, so inserters won't put items on full belts
 * Use direct insertion between buildings, furnace to assembler to assembler
 * Use circuits and/or smart inserters to avoid over-production

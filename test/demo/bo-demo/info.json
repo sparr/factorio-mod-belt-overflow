@@ -1,0 +1,14 @@
+{
+  "name": "bo-demo",
+  "version": "0.0.1",
+  "title": "Belt Overflow showroom",
+  "author": "Sparr",
+  "contact": "sparr0@gmail.com",
+  "factorio_version": "2.1",
+  "description": "Builds one of every situation Belt Overflow has an opinion about, laid out in labelled bays on a surface of its own, so they can be walked round and watched. Never published to the mod portal.",
+  "dependencies": [
+    "base",
+    "belt-overflow",
+    "? space-age"
+  ]
+}

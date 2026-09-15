@@ -1,7 +1,9 @@
 # The shape of what is left wrong
 
-Written 2026-09-13, after the registry stopped needing to be told things, and revised the
-same day when the Aquilo belt gave up its secret.
+Written 2026-09-13, after the registry stopped needing to be told things, revised the same
+day when the Aquilo belt gave up its secret, and revised again when the whole of layer three
+was rebuilt and the thing this page called the single highest value change turned out not to
+need the engine at all.
 
 `correctness-gaps.md` is the catalog: every gap, what triggers it, how long it lasts, what
 would close it. This is the layer above that. It asks what the remaining faults have in
@@ -47,11 +49,21 @@ Both are self-healing. The background reading comes round to every belt the mod 
 within about eighteen seconds on a large save, so these are delays and not permanent wrong
 answers.
 
-## Layer two is inference, and some residue is inherent to that
+## Layer two is inference, except where it need not be
 
 There is no signal for an item leaving a belt. The mod therefore samples: it asks what is at
 the front of a lane and where it sits, waits, and asks again. Everything it concludes about
 whether a belt is moving is inferred from two photographs.
+
+**Except on a lane nobody is waiting at the end of**, where the inference is not needed and
+was costing half the belt's rate. Nothing will ever take what reaches the end of such a lane,
+so a stack that has arrived there is stuck by construction; the reading asks where the front
+item sits rather than what it did since last time, and one photograph is enough. The
+difference is not small -- 0.0625 items a tick a lane against 0.1250, which is everything the
+belt carries -- and it came of noticing that the map already answers the question the
+readings were working to infer. Where something *is* waiting at the end, the sampling stays,
+because there the question is not "is this stuck" but "how much of this is surplus", and
+only two photographs can say.
 
 Two catalog entries fall out of that and neither is really a bug:
 
@@ -81,29 +93,87 @@ was kept off -- all delivered exactly 0.250 items a tick, the slow belt's full c
 over every window of 1,150 ticks and longer. Leaving the front item alone and taking the one
 behind it costs the far end nothing at all.
 
-## Layer three rests on one missing return value
+## Layer three used to rest on one missing return value, and does not any more
 
-`spill_item_stack` makes an entity for what lands on the ground and nothing at all for what
-lands on a belt. An empty answer therefore means either "a belt took it" or "nowhere would
-take it", and the mod cannot tell which.
+For most of this mod's life, what it did with an item it had taken off a belt was hand it to
+`spill_item_stack` and hope. That call makes an entity for what lands on the ground and
+nothing at all for what lands on a belt, so an empty answer meant either "a belt took it" or
+"nowhere would take it", and the mod could not tell which. This page said, in its own words,
+that getting a second return value out of the engine was the single highest value change
+available and that none of it was in this mod's hands.
 
-That single ambiguity is the whole of the layer's remaining fault:
+Both halves of that were wrong, and `test/probe/spill.sh` is what showed it. Ten rows asked
+the engine what it actually does with a spill, and three answers between them undid the whole
+arrangement:
 
-- an overflow that nothing will take is lost rather than kept,
-- on a space platform, where the floor is small and mostly belt, that case is reached
-  routinely rather than rarely,
-- and four tests are switched off because they cannot assert what they exist to assert.
+- **A belt near the aimed spot beats ground further away.** With the ground beside a belt
+  covered, a spill goes onto the belt rather than looking two tiles further out.
+- **Being full does not stop it.** It squeezes an item onto a lane already carrying its four,
+  at a spacing of 0.078 where the lane's own is 0.25 -- one item per lane, and then no more.
+- **The outward search is not what gives up.** The same covered ground with `allow_belts` off
+  finds ground three tiles out on the first try.
 
-The mod guesses "a belt took it" deliberately, because guessing the other way mints items,
-and **minting is worse than losing**. That ordering is the one judgement call in this layer
-and it is the right way round: a factory that quietly gains iron plates is broken in a way a
-player cannot reason about, while one that occasionally drops one is merely lossy.
+So the mod had been asking one call to do two different jobs -- find a belt, and find ground
+-- letting it pick between them by distance, being told about only one of them, and having no
+way to say which belts were the jam the item had just come from. Every round-and-round fault
+in this mod's history comes out of that, the Aquilo belt below included.
 
-One API addition closes all of it -- a second return value naming what went onto belts,
-requested at <https://forums.factorio.com/viewtopic.php?t=136097>. It is the single highest
-value change on this page, and none of it is in this mod's hands.
+**The two jobs are separate now.** The spill is told `allow_belts = false`, which is a job it
+does perfectly: it always finds ground, and with `use_start_position_on_failure` off it says
+so plainly when there is none. Then, once every reading of the tick has put its overflow
+down, each landing is offered to a belt -- the nought, one or three tiles it is touching,
+looked up in an index of which belt stands where, and never the belt the item came off nor one
+nobody is waiting at the end of.
 
-## The delays are trades and should not be read as faults
+The order of that settling is itself load-bearing, and in three places:
+
+- **belts before the void.** An overflow the floor of a space platform will not take is
+  thrown over the side, but only after a belt running past has refused it. Thrown first, it
+  would be thrown past a belt that would have carried it away.
+- **belts before the takes.** Nothing comes off any belt until every overflow of the tick has
+  been dealt with, so no reading leaves a hole for another reading's spill to fall into.
+- **the ground before either.** Whether the ground would have it is the one question with an
+  honest answer, so it is asked first and everything else is decided out of what it said.
+
+What that closed:
+
+- **The ambiguity**, which is what this section used to be about. An empty answer means
+  nowhere and means nothing else.
+- **Losing items.** A belt with nowhere to put its overflow keeps it. The four tests that were
+  switched off waiting on the engine are switched back on.
+- **The space platform.** Throwing an overflow over the side came back, because "nothing took
+  it" is known rather than guessed.
+- **The round-and-round faults, all of them.** Nothing is taken off any belt until every
+  overflow of the tick has been put down, so no reading can leave a hole for another reading's
+  spill to fall into -- which is the Aquilo fault with two belts instead of one, and it was
+  reachable on any map with two dead ends within a few tiles of each other.
+
+What went out with them: the taking hand that walked back up the line, the measuring of how
+far each spill landed, the counting of items on two belts to see whether one had come back,
+and the hold that let a heap grown across a belt bury the lane under it. Every one of those
+existed to survive the guess.
+
+What it cost: an overflow reaches a belt by what is on the ground reaching it, rather than by
+the engine hunting two or three tiles out for the nearest thing with room. A belt with a clear
+tile between it and the pile is one the pile has to grow across first. Where the overflow is
+gathered into heaps rather than left lying about, the ground a heap stands for is worked out
+instead of looked at, so that the tidiness setting does not quietly decide whether a dead end
+pollutes the bus beside it. That is in the catalog, and it is the honest version of what was
+happening anyway.
+
+## The delays are trades and should not be read as faults, and one of them has a cure
+
+The belt a megabase audit kept catching was always the same shape -- a dead end an inserter
+empties as fast as it fills, so it reads as empty, backs off to the full second, and fills
+again while nobody is looking. That one is answered now, and cheaply: an inserter picking up
+from a belt is a thing the map will say, where the readings could only work it out after the
+fact, and a belt with one is never left longer than a quarter second. Two audits of a 67,000
+belt save since, 899 full line ends between them, report nothing at all.
+
+The lesson there is the same one as layer three's, from the other end. The delay had been
+described, bounded and filed as deliberate, and all of that was true -- but "bounded and
+deliberate" is not the same as "as good as it can be", and the population it was actually
+costing had a property nobody had looked for.
 
 Three catalog entries are cadence: an empty belt looked at up to a second apart, a jammed one
 left up to about seventy-five ticks before the first stack comes off, a reading deferred
@@ -137,14 +207,19 @@ while the hand is at home and the wrong one the moment it moves, so 148 spills i
 each called a success while one belt handed the same item round and round and the dead end
 in front was never emptied.
 
-The fix counts both belts, the dead end and the one the item was taken from, and two is
-enough even when the hand is several belts back: the belts between are packed, which is why
-the hand moved past them, and the slot just cleared on the source is emptied in the same
-tick the spill searches, so it is always the nearest room on the line. A regression test in
-`piles.lua` builds the trap and holds the mod to reaching real ground, and two audits of the
-same save since the fix no longer show the belt at all.
+The fix at the time counted both belts, the dead end and the one the item had been taken
+from, and two audits of the same save stopped showing the belt. That fix is gone with the
+machinery it patched, and so is the fault: the hand no longer moves, nothing is taken off any
+belt until every overflow of the tick has been put down, and a spill is not allowed onto a
+belt at all. A regression test in `piles.lua` still builds the trap and holds the mod to
+reaching real ground.
 
-The lesson it leaves behind: both of the round-and-round faults were invisible to every
+Worth keeping in view is how narrow that fix was. It counted two belts because two was enough
+for the case in hand; the same fault with two dead ends near each other, each falling into the
+gap the other had just made, would have walked straight past it. The real answer was never a
+better count but not making the gap while anything was looking.
+
+The other lesson it leaves behind: both of the round-and-round faults were invisible to every
 test that looked at where items ended up, and were found only by counting items against
 what the ground gained. What the audits still find is in `correctness-gaps.md` under the
 notice delay. One of those, a transport belt on Vulcanus, showed up in both post-fix
@@ -160,9 +235,29 @@ nothing to a belt's items and `active` reads false on every belt, so only the ci
 stops, and it seals the belt's input while it does -- `test/probe/stopped.sh` has the
 measurements.
 
-## One that is not this mod's to fix
+## Two that are not this mod's to fix
 
-A prototype whose `created_effect` another mod has assigned over instead of appended to is
+**An unbounded spill does not come back.** `spill_item_stack` with no `max_radius` never
+returns when nothing in a surface's generated chunks will take the item -- not slowly, not
+with an error, but never, until the process is killed. It does not grow the world to look
+further either. This was found the moment layer three stopped allowing spills onto belts,
+because a belt had always been a candidate and the search had never had to discover there was
+nothing; a belt on a built-up platform floor then had no candidate at all and the test suite
+hung on it.
+
+The mod meets it by always passing a bound, thirty-two tiles when the player has not set one.
+That is far beyond anything a factory reaches, so it costs nothing in practice -- but it is a
+cap where there used to be none, and the engine given no limit will genuinely go 136 tiles.
+`test/probe/freeze.sh` is the reproduction, reported to the developers on 2026-09-14, and it
+says plainly if a later version returns. When it does, the cap goes.
+
+It is worth noticing what kind of bug this was. It had been reachable in ordinary play for as
+long as the mod had existed -- any belt on a platform whose floor is full -- and it was
+invisible because a wrong decision elsewhere was masking it. Fixing layer three did not cause
+it; it revealed it.
+
+**A prototype whose `created_effect` another mod has overwritten.** Assigned over instead of
+appended to, such a belt is
 never heard from. There are no build events left to catch it and the reading goes over belts
 the mod has met rather than searching the ground, so such belts can go unnoticed
 indefinitely. `complain_if_deaf` names the prototype in the log at startup and that is all it
@@ -175,27 +270,48 @@ a case nobody has observed.
 
 ## Worst first
 
-1. **Minting items.** Nothing currently does this. It is first because it is the failure to
-   keep out, and because the last of it was found only by counting items in and out rather
-   than by looking at where they ended up.
-2. **Losing items.** One live case: a spill that nothing will take, routine on a space
-   platform. Waiting on an engine change.
-3. **A permanent wrong answer.** One live case, and it is somebody else's mod overwriting a
+1. **Minting items.** Nothing does this. It is first because it is the failure to keep out,
+   and because the last of it was found only by counting items in and out rather than by
+   looking at where they ended up.
+2. **Losing items.** Nothing does this either, now. A belt with nowhere at all to put an
+   overflow keeps it, and whether anything took an overflow is known rather than guessed.
+3. **Stopping the game.** Nothing does this, and it is on the list because something nearly
+   did: an unbounded spill on a surface with nowhere on it never returns. Worked around by
+   always passing a bound, and the bound is the only thing standing between this mod and a
+   hung game on any built-up space platform.
+4. **A permanent wrong answer.** One live case, and it is somebody else's mod overwriting a
    prototype field.
-4. **A delay.** Everything else, all bounded, most of them deliberate.
+5. **A delay, or an overflow landing somewhere less useful than it might have.** Everything
+   else, all bounded, most of them deliberate.
 
 ## If you only did one thing
 
-Get the second return value out of `spill_item_stack`, or find another way to learn where a
-spill went. It closes the only live way this mod loses items and switches four tests back
-on. It is the last item standing, and it is not in this mod's hands.
+Nothing here is urgent any more. This section used to say: get the second return value out of
+`spill_item_stack`, or find another way to learn where a spill went. The second was the
+answer, and it is done -- the mod no longer asks the engine where a spill went, because the
+spill is no longer allowed anywhere the mod cannot see.
 
-This list used to have three more. Explaining the Aquilo belt and measuring how item ids
-are allocated are both done and written up above. Putting a number on the noise around the
-two per cent a throttled belt loses is done too, and the answer was that the two per cent
-was itself the noise. Asking for an event when a control behavior changes is struck rather
-than done: the developers have rejected such requests before, so what is left of layer one
-rests on the remote calls and the background reading, which is where it already rests.
+The lesson worth keeping is the one it took three separate faults to learn. **When a call
+will not tell you what it did, stop asking it to do the part you need to know about.** Every
+attempt to live with the guess -- moving the taking hand up the line, measuring how far each
+landing fell, counting the items on two belts before and after -- was more machinery in
+service of not knowing, and all of it came out in one go once the mod started placing things
+itself.
+
+If you want somewhere to look next, it is the one measured cost of that: an overflow reaches a
+belt only by what is on the ground reaching it. Whether a belt a clear tile away ought to
+catch things before the pile has grown that far is a question about what this mod is for, not
+about what the engine will say.
+
+The other is not a question but a wait: the cap of thirty-two tiles is there to work around an
+engine call that hangs, and it can come off when that call returns.
+
+This list used to have four more. Explaining the Aquilo belt and measuring how item ids are
+allocated are both done and written up above. Putting a number on the noise around the two per
+cent a throttled belt loses is done too, and the answer was that the two per cent was itself
+the noise. Asking for an event when a control behavior changes is struck rather than done: the
+developers have rejected such requests before, so what is left of layer one rests on the
+remote calls and the background reading, which is where it already rests.
 
 Everything else is a trade that has already been made deliberately, and the reasoning is in
 `correctness-gaps.md` beside each one.

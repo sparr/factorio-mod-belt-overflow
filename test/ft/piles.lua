@@ -45,22 +45,51 @@ describe("what an overflowing belt leaves on the ground", function()
 end)
 
 describe("a belt that has buried itself in its own overflow", function()
-  it("brings the hand home again when the line behind runs dry", function()
-    -- The hand moves back up the line for a belt buried in its own overflow, and it used
-    -- to come home by one route only: a spill landing nearer than the last one, which says
-    -- the ground has opened up. That route cannot be reached from a dry belt. A hand held
-    -- over an empty belt takes nothing, so nothing is spilled, so no landing is measured,
-    -- so nothing ever says to come back -- and the dead end sits full for good while the
-    -- mod reads the wrong belt and finds it quiet.
+  it("still reaches real ground when the ground beside it is built over", function()
+    -- Ground is not endless. A dead end fills the tiles beside it, and the day used to come
+    -- when the nearest place its overflow would fit was the belt it had just come off --
+    -- nearer than any bare ground, so that is where the game put it, and the belt was
+    -- exactly as stuck as before. The mod answered that by taking the next item from the
+    -- belt behind instead, and then by coming home again when a spill landed nearer than
+    -- the last one, and neither is here any more: the spill is told to leave belts alone,
+    -- so there is no gap for it to fall into and nothing to walk away from.
     --
-    -- Found on a megabase, where four dead ends were being read every few ticks with four
-    -- stacks standing on them, both lanes on the watch list, and the count that decides
-    -- whether a belt is carrying anything taken from a belt further up that had emptied.
+    -- Ringed with chests so that the state arrives at once rather than after some sixteen
+    -- thousand ticks of honest filling. Spilling looks past a chest yard, so there is still
+    -- ground to be found -- it is simply further out, which is the whole point.
+    local line = {}
+    for n = 0, 3 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
+    for dx = -2, 5 do
+      for dy = -2, 2 do
+        if dy ~= 0 or dx > 3 then
+          world.place("steel-chest", dx, dy, defines.direction.north)
+        end
+      end
+    end
+    world.refresh()
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill(line) end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0,
+        "nothing reached the ground at all, so the belt is keeping its own overflow")
+      -- and through all of that, nothing was lost and nothing was made
+      assert.are.equal(put, world.on_belts(line) + world.loose(),
+        ("%d items went on; %d are on the line and %d on the ground"):format(
+          put, world.on_belts(line), world.loose()))
+    end)
+  end)
+
+  it("goes on shedding once the line behind it has run dry", function()
+    -- A dead end whose feed has stopped still has stacks standing on it, and they are going
+    -- nowhere. This used to be the case that stuck: what came off was being taken from a
+    -- belt further up the line, and once that belt emptied the mod was reading a belt with
+    -- nothing on it, finding it quiet, and leaving the full one in front alone for good.
     --
-    -- Ringed with chests to drive the hand back at once, and then the ring is taken away
-    -- and the line behind emptied, which is a factory whose bots have tidied up and whose
-    -- production has stopped. The old route home cannot fire here: it wants a spill to
-    -- land, and nothing is being spilled.
+    -- Nothing is taken from anywhere but the belt itself now, so there is no wrong belt to
+    -- be reading. Ringed with chests and then cleared, which is a factory whose bots have
+    -- tidied up and whose production has stopped.
     local line = {}
     for n = 0, 3 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
     local ring = {}
@@ -79,10 +108,6 @@ describe("a belt that has buried itself in its own overflow", function()
 
     local held
     after_ticks(world.FEED + world.SETTLE, function()
-      local record = storage.terminal_belts[dead_end.unit_number]
-      assert.is_not_nil(record, "the dead end was never watched")
-      assert.is_not_nil(record.sources and record.sources[1],
-        "the hand never moved back up the line, so the rest proves nothing")
       -- the ground opens up and the factory behind stops
       for _, chest in ipairs(ring) do if chest.valid then chest.destroy() end end
       for n = 1, #line - 1 do
@@ -97,47 +122,6 @@ describe("a belt that has buried itself in its own overflow", function()
         ("the dead end still holds all %d of what it held, with open ground beside it and "
           .. "nothing left on the line behind"):format(held))
       assert.is_true(world.loose() > 0, "and nothing was put down on the open ground")
-    end)
-  end)
-
-  it("takes from further back rather than handing itself its own item", function()
-    -- Ground is not endless. A dead end fills the tiles beside it, and the day comes when
-    -- the nearest place its overflow will fit is the belt it just came off -- nearer than
-    -- any bare ground, so that is where the game puts it, and the belt is exactly as stuck
-    -- as before. Taking from the belt behind instead leaves this one with no gap to put
-    -- anything in, so the game has to look further out; the putting down stays at the end
-    -- of the line, where the pile has always been growing.
-    --
-    -- Ringed with chests here so that there is no ground at all and the state arrives at
-    -- once. Left to fill honestly it takes some sixteen thousand ticks, and the difference
-    -- it makes was measured there: a line still shedding at its full rate after twenty two
-    -- thousand ticks, against one whose rate had halved.
-    local line = {}
-    for n = 0, 3 do line[#line + 1] = world.place("transport-belt", n, 0, E) end
-    for dx = -2, 5 do
-      for dy = -2, 2 do
-        if dy ~= 0 or dx > 3 then
-          world.place("steel-chest", dx, dy, defines.direction.north)
-        end
-      end
-    end
-    world.refresh()
-    local dead_end = line[#line]
-    local put = 0
-    for n = 1, world.FEED, 4 do
-      after_ticks(n, function() put = put + world.fill(line) end)
-    end
-    after_ticks(world.FEED + world.SETTLE, function()
-      local record = storage.terminal_belts[dead_end.unit_number]
-      assert.is_not_nil(record, "the dead end was never watched")
-      local source = record.sources and record.sources[1]
-      assert.is_not_nil(source,
-        "the mod kept taking from the belt it was handing the item straight back to")
-      assert.is_true(source ~= dead_end, "the hand never moved back up the line")
-      -- and through all of that, nothing was lost and nothing was made
-      assert.are.equal(put, world.on_belts(line) + world.loose(),
-        ("%d items went on; %d are on the line and %d on the ground"):format(
-          put, world.on_belts(line), world.loose()))
     end)
   end)
 
@@ -187,6 +171,47 @@ describe("a belt that has buried itself in its own overflow", function()
       assert.are.equal(put, world.on_belts(line) + world.loose(),
         ("%d items went on; %d are on the line and %d on the ground"):format(
           put, world.on_belts(line), world.loose()))
+    end)
+  end)
+end)
+
+describe("a dead end beside a dead end", function()
+  it("does not hand the one the overflow the other has just shed", function()
+    -- A belt nobody is waiting at the end of can only shed an item again, so putting an
+    -- overflow on one is work for nothing: an extra reading, an extra spill, and the item
+    -- lands on the ground in the end regardless. Only one of the two is fed here, so
+    -- anything at all on the other came from this mod and from nowhere else.
+    --
+    -- Watched for longer than the ten seconds a lane is given before the mod will believe
+    -- nobody is taking from it. A lane it has never seen anything take from is treated as
+    -- one somebody may still be waiting at, which is the right way round for deciding
+    -- whether to hold a front stack back and is inherited here; what it costs is that two
+    -- dead ends built beside each other pass items to and fro for their first ten seconds.
+    local fed = {}
+    for n = 0, 3 do fed[#fed + 1] = world.place("transport-belt", n, 0, E) end
+    -- Alongside, and reaching past where the overflow lands, so that it is genuinely
+    -- offered the item. Nose to nose across a gap is not a test of anything: the two ends
+    -- are then too far apart for a landing to touch either, and the mod never looks.
+    local idle = {}
+    for n = 0, 4 do idle[#idle + 1] = world.place("transport-belt", n, 1, E) end
+    world.refresh()
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill(fed) end)
+    end
+    -- cleared once the grace is over, so what is counted is what the mod put there after it
+    -- had grounds to know better
+    after_ticks(world.FEED + 620, function()
+      for _, belt in ipairs(idle) do
+        for line = 1, 2 do belt.get_transport_line(line).clear() end
+      end
+    end)
+    after_ticks(world.FEED + 700, function()
+      assert.is_true(world.loose() > 0, "the fed dead end never overflowed at all")
+      assert.are.equal(0, world.on_belts(idle),
+        ("%d items were put on a belt that has nowhere to take them"):format(
+          world.on_belts(idle)))
+
     end)
   end)
 end)

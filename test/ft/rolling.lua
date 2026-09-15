@@ -11,6 +11,7 @@
 local world = require("test.ft.world")
 
 local E = defines.direction.east
+local W = defines.direction.west
 
 before_each(world.clear)
 after_each(world.clear)
@@ -98,6 +99,50 @@ describe("how the map is read again", function()
       assert.is_true(remembered,
         "a belt the mod has judged is not written down, so the cheap reading would never "
         .. "come back to it")
+    end)
+  end)
+end)
+
+describe("a dead end something unloads by hand", function()
+  -- The belt that keeps turning up in a megabase audit is a dead end an inserter empties as
+  -- fast as it fills. It reads as carrying nothing, so it is left longer between looks after
+  -- every empty reading, up to a second -- and then it fills while nobody is looking, which
+  -- is the notice delay with a high duty cycle. An inserter picking up from it says in
+  -- advance what the readings would only work out afterwards, so such a belt is never left
+  -- the full second.
+
+  it("is noticed as one, and a belt with nothing on it is not", function()
+    local served = world.place("transport-belt", 0, 0, E)
+    -- An inserter's direction points at the side it picks up from, not the side it drops
+    -- to, so this one faces the belt.
+    world.place("inserter", 1, 0, W)
+    local alone = world.place("transport-belt", 0, 6, E)
+    world.refresh()
+    after_ticks(2, function()
+      local record = storage.terminal_belts[served.unit_number]
+      assert.is_not_nil(record, "the belt an inserter unloads was never watched")
+      assert.is_true(record.served == true,
+        "an inserter picking up from a dead end was not noticed")
+      local other = storage.terminal_belts[alone.unit_number]
+      assert.is_not_nil(other, "the lone dead end was never watched")
+      assert.is_nil(other.served,
+        "a dead end with no inserter anywhere near it was called served")
+    end)
+  end)
+
+  it("is still looked at often once it has been standing empty", function()
+    -- Left alone long enough for an unserved belt to have reached the cap of a second.
+    local belt = world.place("transport-belt", 0, 0, E)
+    world.place("inserter", 1, 0, W)
+    world.refresh()
+    local looked
+    after_ticks(200, function()
+      looked = storage.terminal_belts[belt.unit_number].looked
+      assert.is_not_nil(looked, "the belt was never read at all")
+    end)
+    after_ticks(230, function()
+      assert.is_true(storage.terminal_belts[belt.unit_number].looked > looked,
+        "a belt an inserter unloads went more than thirty ticks without being read")
     end)
   end)
 end)

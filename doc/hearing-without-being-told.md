@@ -530,7 +530,12 @@ unnoticed, not something the measurements settle, and it does not belong in the 
 a correctness fix.
 
 The other half of that saving is already taken: the reading walks `storage.belt_positions`
-now rather than the chunks, which is the second way the position table pays for itself.
+now rather than the chunks, which is the second way the position table pays for itself. There
+is a third now. What comes off a belt is offered to a belt touching where it landed, and which
+belt stands on a tile is answered out of an index built in the same place the positions are
+written down and erased with the same stored position when a belt goes. `test/probe/index.sh`
+weighs it: 4.01 bytes a belt, beside the 3.8 the positions cost, and it takes
+`find_entities_filtered` out of the overflow path entirely.
 
 Two things also worth writing down about what is *not* a failure mode:
 
@@ -548,7 +553,8 @@ Two things also worth writing down about what is *not* a failure mode:
   them, all four generated from one fixed seed so that what is subtracted is the storage and
   not the terrain. The registration costs about 4.6 bytes a belt zipped and the position 3.8,
   so some 550KiB across the 66,981 belt-likes of a real Space Age save, against a file already
-  47MB. That is what unblocked the removal half.
+  47MB. That is what unblocked the removal half. The tile index added since costs another
+  4.01 bytes a belt, measured the same way in `test/probe/index.sh`.
 - **What a very large build costs.** The trigger is one Lua call per belt created, the same
   order as the `on_built_entity` handler the mod already runs, and the drain is bounded -- but
   a thousand-belt blueprint revived by bots in a few ticks has not been timed.

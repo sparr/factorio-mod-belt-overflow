@@ -170,19 +170,10 @@ describe("belts on a space platform", function()
     end)
   end)
 
-    -- Off until the game will say what a spill put on a belt.
-    --
-    -- An empty answer from spill_item_stack means either that a belt took the item or
-    -- that nowhere would have it, and the mod now assumes the first, because assuming
-    -- the second and putting the item back makes an item that never existed whenever a
-    -- belt in fact has it. On a platform there is frequently nowhere, so the mod now supposes a
-    -- belt has taken it and the throwing over the side never happens. It used to throw a
-    -- second copy into space whenever a belt really had taken it, which is why the guess
-    -- was changed rather than the throwing kept.
-    --
-    -- Asked for at https://forums.factorio.com/viewtopic.php?t=136097. When it lands,
-    -- turn this back on.
-  it.skip("throws it over the side when there is no floor left to put it on", function()
+  -- On again. A ground-only spill with use_start_position_on_failure off comes back empty
+  -- when and only when nowhere would take the item, so throwing it over the side can no
+  -- longer throw a second copy of something a belt had quietly taken.
+  it("throws it over the side when there is no floor left to put it on", function()
     -- A platform's floor runs out, and what is left of it here is taken up. On a planet
     -- spilling would keep looking outward until it found bare ground; there is no bare
     -- ground to find on a platform, so an overflow that cannot be put down has to go over
@@ -218,17 +209,10 @@ describe("belts on a space platform", function()
     end)
   end)
 
-    -- Off until the game will say what a spill put on a belt.
-    --
-    -- An empty answer from spill_item_stack means either that a belt took the item or
-    -- that nowhere would have it, and the mod now assumes the first, because assuming
-    -- the second and putting the item back makes an item that never existed whenever a
-    -- belt in fact has it. A floor that will take no more is the same case: nothing goes over the
-    -- side any more, and the belt keeps what it cannot shed.
-    --
-    -- Asked for at https://forums.factorio.com/viewtopic.php?t=136097. When it lands,
-    -- turn this back on.
-  it.skip("goes over the side once its own spill has filled the floor around it", function()
+  -- On again. A ground-only spill with use_start_position_on_failure off comes back empty
+  -- when and only when nowhere would take the item, so throwing it over the side can no
+  -- longer throw a second copy of something a belt had quietly taken.
+  it("goes over the side once its own spill has filled the floor around it", function()
     -- Ground is not endless, but it takes a great deal: a tile holds about a stack and a
     -- quarter, and a belt spends thousands of ticks filling the floor beside it before that
     -- floor will take no more. What happens then is the question, and it used to be that

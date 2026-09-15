@@ -69,21 +69,11 @@ describe("a belt on an island in a lake", function()
       "something could be put down after all, so this fixture proves nothing")
   end)
 
-    -- Off until the game will say what a spill put on a belt.
-    --
-    -- An empty answer from spill_item_stack means either that a belt took the item or
-    -- that nowhere would have it, and the mod now assumes the first, because assuming
-    -- the second and putting the item back makes an item that never existed whenever a
-    -- belt in fact has it. This island is the corner where the second is true, so the guess goes
-    -- the wrong way and the items are lost rather than kept.
-    --
-    -- Asked for at https://forums.factorio.com/viewtopic.php?t=136097. When it lands,
-    -- turn this back on.
-  it.skip("keeps every item it is given rather than dropping any in the water", function()
-    -- counted in and counted out: nothing else on this island can take an item, so
-    -- whatever went on and is no longer here was thrown away. Counting rather than
-    -- comparing two later moments matters, because the belt jams after losing only its
-    -- first item or two and then sits there looking settled.
+  -- This used to assert the opposite, and was right to at the time: an overflow with nowhere
+  -- at all to go was kept on the belt rather than lost. A belt whose very next tile is water
+  -- is not that case, and is now treated as what it looks like -- it drops what comes off it
+  -- into the lake. The island is the extreme of it, water on every side.
+  it("drops what comes off it into the water rather than keeping it", function()
     local belt = island()
     local put = 0
     for n = 1, world.FEED, 4 do
@@ -91,24 +81,18 @@ describe("a belt on an island in a lake", function()
     end
     after_ticks(world.FEED + 30 + world.SETTLE * 4, function()
       assert.is_true(put > 0, "nothing got onto the belt at all")
-      assert.are.equal(put, still_here(belt),
-        ("%d items went onto the belt and %d are left"):format(put, still_here(belt)))
+      assert.are.equal(0, world.loose(),
+        ("%d items were put down somewhere instead of going in"):format(world.loose()))
+      assert.is_true(still_here(belt) < put,
+        ("the belt kept all %d of what it was given, so nothing went in"):format(put))
     end)
   end)
 end)
 
 describe("a belt aimed at a hole that is not on a space platform", function()
-    -- Off until the game will say what a spill put on a belt.
-    --
-    -- An empty answer from spill_item_stack means either that a belt took the item or
-    -- that nowhere would have it, and the mod now assumes the first, because assuming
-    -- the second and putting the item back makes an item that never existed whenever a
-    -- belt in fact has it. A hole in a planet is the same corner: nowhere will have the item,
-    -- and the mod now supposes a belt has it.
-    --
-    -- Asked for at https://forums.factorio.com/viewtopic.php?t=136097. When it lands,
-    -- turn this back on.
-  it.skip("keeps what it is carrying rather than dropping it into nothing", function()
+  -- On again, for the reason above: a ground-only spill that comes back empty is nowhere at
+  -- all, plainly, and the item stays where it is.
+  it("keeps what it is carrying rather than dropping it into nothing", function()
     -- Only a space platform can throw something clear of itself. The same tile on a planet
     -- is not somewhere to put an item, it is somewhere an item would cease to exist.
     -- Nothing in the game puts it there, but a mod may, and a belt that quietly eats iron
@@ -157,6 +141,192 @@ describe("a belt aimed at a hole that is not on a space platform", function()
       assert.are.equal(put, on_belts + loose,
         ("%d items went on; %d are on the belts and %d on the ground"):format(
           put, on_belts, loose))
+    end)
+  end)
+end)
+
+describe("a belt running straight into water", function()
+  local LAKE_EDGE = 6
+
+  ---Water from `from` tiles east of the belt outward, land between.
+  local function shore(from)
+    local belt = world.place("transport-belt", 0, 0, E)
+    local water = {}
+    for dx = from, LAKE_EDGE do
+      for dy = -LAKE_EDGE, LAKE_EDGE do
+        water[#water + 1] = { name = "deepwater", position = world.at(dx, dy) }
+      end
+    end
+    world.surface().set_tiles(water)
+    world.refresh()
+    return belt
+  end
+
+  after_each(function()
+    local tiles = {}
+    for dx = -LAKE_EDGE, LAKE_EDGE do
+      for dy = -LAKE_EDGE, LAKE_EDGE do
+        tiles[#tiles + 1] = { name = "grass-1", position = world.at(dx, dy) }
+      end
+    end
+    world.surface().set_tiles(tiles)
+    world.clear()
+  end)
+
+  it("drops what comes off it in, rather than making a heap on the bank", function()
+    -- The tile past the end of the belt is water, so that is where an overflow goes and
+    -- that is the end of it. Spilling on its own would have looked outward, found the bank
+    -- and made a heap there, which is not what happens to anything else dropped in a lake.
+    local belt = shore(1)
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(put > 0, "nothing got onto the belt at all")
+      assert.are.equal(0, world.loose(),
+        ("%d items were put down on the bank instead of going in"):format(world.loose()))
+      assert.is_true(world.on_belts({ belt }) < put,
+        "the belt kept everything, so nothing was shed at all")
+    end)
+  end)
+
+  it("makes a heap as usual when there is a strip of land before the water", function()
+    -- One tile of land between the end of the belt and the lake. The overflow is aimed at
+    -- that tile, which is dry, so nothing is destroyed and everything lands as usual.
+    local belt = shore(2)
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0,
+        "nothing reached the strip of land between the belt and the water")
+      assert.are.equal(put, world.on_belts({ belt }) + world.loose(),
+        ("%d went on; %d on the belt and %d on the ground"):format(
+          put, world.on_belts({ belt }), world.loose()))
+    end)
+  end)
+end)
+
+describe("an overflow that lands against water", function()
+  local POOL = 6
+
+  after_each(function()
+    settings.global["belt_overflow_spill_stacks"] = { value = false }
+    local tiles = {}
+    for dx = -POOL, POOL do
+      for dy = -POOL, POOL do
+        tiles[#tiles + 1] = { name = "grass-1", position = world.at(dx, dy) }
+      end
+    end
+    world.surface().set_tiles(tiles)
+    world.clear()
+  end)
+
+  it("stays on a causeway, because the engine lays it clear of the edges", function()
+    -- A causeway one tile wide with water either side of it, so everything that comes off
+    -- the belt lands on that strip and every tile of it borders water.
+    --
+    -- None of it goes in, and that is the point. Hemmed in like this the engine lays its
+    -- items at 0.27 and 0.73 of a tile and no nearer an edge, so nothing ever comes to rest
+    -- over the brink. An item slides in when it is actually against the water, not when it
+    -- is merely on a tile that touches it -- which at a third of a tile it was, and a belt
+    -- on a causeway lost everything it shed.
+    --
+    -- Dropped separately rather than gathered, because what is being measured is where
+    -- things land and gathering leaves only two places anything ever lands: one heap a lane,
+    -- topped up in the same spot for ever.
+    settings.global["belt_overflow_spill_stacks"] = { value = false }
+    local belt = world.place("transport-belt", 0, 0, E)
+    local water = {}
+    for dx = -POOL, POOL do
+      for dy = -POOL, POOL do
+        if dy ~= 0 then
+          water[#water + 1] = { name = "deepwater", position = world.at(dx, dy) }
+        end
+      end
+    end
+    world.surface().set_tiles(water)
+    world.refresh()
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      local left = world.on_belts({ belt }) + world.loose()
+      assert.is_true(put > 0, "nothing got onto the belt at all")
+      assert.is_true(world.loose() > 0, "nothing was left lying on the causeway at all")
+      assert.are.equal(put, left,
+        ("%d items went on and only %d are still here: something went in the water that "
+          .. "was not against it"):format(put, left))
+    end)
+  end)
+
+  it("stays put when it lands clear of the water", function()
+    -- The same lake, and open ground between it and the belt. What lands in the middle of
+    -- that ground is against nothing and stays where it fell.
+    local belt = world.place("transport-belt", 0, 0, E)
+    local water = {}
+    for dx = 4, POOL do
+      for dy = -POOL, POOL do
+        water[#water + 1] = { name = "deepwater", position = world.at(dx, dy) }
+      end
+    end
+    world.surface().set_tiles(water)
+    world.refresh()
+    local put = 0
+    for n = 1, world.FEED, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
+    after_ticks(world.FEED + world.SETTLE, function()
+      assert.is_true(world.loose() > 0, "nothing was left on the open ground at all")
+    end)
+  end)
+end)
+
+describe("an overflow on an open shore", function()
+  local POOL = 10
+
+  after_each(function()
+    settings.global["belt_overflow_spill_stacks"] = { value = false }
+    local tiles = {}
+    for dx = -POOL, POOL do
+      for dy = -POOL, POOL do
+        tiles[#tiles + 1] = { name = "grass-1", position = world.at(dx, dy) }
+      end
+    end
+    world.surface().set_tiles(tiles)
+    world.clear()
+  end)
+
+  it("slides in where the pile reaches the waterline", function()
+    -- The other end of the causeway test. Given room, a spill packs its items in rows and
+    -- the nearest of them come to rest 0.23 of a tile from the water, which is near enough
+    -- to be against it. Hemmed in on a causeway the nearest it manages is 0.27, which is
+    -- not. The whole of the difference between this test and that one is those four
+    -- hundredths, and the threshold has to sit between them.
+    settings.global["belt_overflow_spill_stacks"] = { value = false }
+    local belt = world.place("transport-belt", 0, 0, E)
+    local water = {}
+    for dx = -POOL, POOL do
+      for dy = 2, POOL do
+        water[#water + 1] = { name = "deepwater", position = world.at(dx, dy) }
+      end
+    end
+    world.surface().set_tiles(water)
+    world.refresh()
+    local put = 0
+    for n = 1, 1500, 4 do
+      after_ticks(n, function() put = put + world.fill({ belt }) end)
+    end
+    after_ticks(1560, function()
+      local left = world.on_belts({ belt }) + world.loose()
+      assert.is_true(put > 0, "nothing got onto the belt at all")
+      assert.is_true(world.loose() > 0, "the whole pile went in, which is the other fault")
+      assert.is_true(left < put,
+        ("%d items went on and all %d are still here: the pile reached the water and "
+          .. "nothing went in"):format(put, left))
     end)
   end)
 end)

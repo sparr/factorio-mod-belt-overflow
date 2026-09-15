@@ -7,10 +7,17 @@ local function set(name, value)
   settings.global[name] = { value = value }
 end
 
+---The indicator setting belongs to the player rather than to the map, so it is set on the
+---one player the test save has rather than on the game.
+local function set_mine(value)
+  settings.get_player_settings(world.player())["belt_overflow_draw_indicators"] =
+    { value = value }
+end
+
 before_each(world.clear)
 after_each(function()
   world.clear()
-  set("belt_overflow_draw_indicators", false)
+  set_mine(false)
   set("belt_overflow_spill_stacks", true)
 end)
 
@@ -26,7 +33,7 @@ end
 
 describe("the indicator setting", function()
   it("draws nothing while it is off", function()
-    set("belt_overflow_draw_indicators", false)
+    set_mine(false)
     dead_end()
     after_ticks(world.SETTLE, function()
       assert.are.equal(0, world.indicators(), "something was drawn with the setting off")
@@ -34,7 +41,7 @@ describe("the indicator setting", function()
   end)
 
   it("marks the belt that overflows while it is on", function()
-    set("belt_overflow_draw_indicators", true)
+    set_mine(true)
     dead_end()
     after_ticks(world.SETTLE, function()
       assert.is_true(world.indicators() > 0, "the overflowing belt was not marked")
@@ -42,11 +49,11 @@ describe("the indicator setting", function()
   end)
 
   it("takes the marks away again when it is turned off", function()
-    set("belt_overflow_draw_indicators", true)
+    set_mine(true)
     dead_end()
     after_ticks(world.SETTLE, function()
       assert.is_true(world.indicators() > 0, "nothing was marked to take away")
-      set("belt_overflow_draw_indicators", false)
+      set_mine(false)
     end)
     after_ticks(world.SETTLE + world.POLL, function()
       assert.are.equal(0, world.indicators(), "the marks outlived the setting")
@@ -54,7 +61,7 @@ describe("the indicator setting", function()
   end)
 
   it("marks a belt that is given somewhere to go no longer", function()
-    set("belt_overflow_draw_indicators", true)
+    set_mine(true)
     dead_end()
     after_ticks(world.SETTLE, function()
       assert.is_true(world.indicators_near(3, 0, 1) > 0, "the dead end was not marked")
@@ -154,12 +161,22 @@ describe("the stacks setting", function()
     -- because a belt is often the nearest room there is and a belt that takes the overflow
     -- back is a belt that stays full -- but buying the rate at that price is buying it by
     -- not doing the job. What it costs is in the setting's own description.
+    --
+    -- A clear tile between the two, which is the case worth holding the mod to. An
+    -- overflow reaches a belt by landing on a tile that belt is touching, rather than by
+    -- the game hunting two or three tiles out for somewhere with room, so a belt a tile
+    -- away is one the pile has to grow across before anything gets on it. It does grow:
+    -- what comes off keeps landing further out as the ground near the belt fills.
+    --
+    -- The passing belt runs on well past the dead end so that what gets on it has somewhere
+    -- to be. A six belt stub is a dead end in its own right, and the mod empties it again
+    -- about as fast as it fills, so a count taken at one moment finds nothing on it.
     set("belt_overflow_spill_stacks", false)
     world.stacking(3)
     local line = {}
     for n = 0, 5 do line[#line + 1] = world.place("express-transport-belt", n, 0, E) end
     local passing = {}
-    for n = 0, 5 do passing[#passing + 1] = world.place("transport-belt", n, 2, E) end
+    for n = 0, 19 do passing[#passing + 1] = world.place("transport-belt", n, 2, E) end
     world.refresh()
     local fed = 0
     for n = 1, 1200 do
@@ -172,6 +189,44 @@ describe("the stacks setting", function()
     after_ticks(1250, function()
       assert.is_true(world.on_belts(passing) > 0,
         "nothing at all reached the belt running past, so the overflow is only ever tidy")
+      assert.are.equal(fed,
+        world.on_belts(line) + world.on_belts(passing) + world.loose(),
+        ("%d went on; %d on the line, %d on the passing belt, %d on the ground"):format(
+          fed, world.on_belts(line), world.on_belts(passing), world.loose()))
+    end)
+  end)
+
+  it("still puts an overflow on a passing belt while it is on", function()
+    -- An overflow landing on the belt beside it is the havoc this mod is for. Dropping
+    -- items one at a time was briefly made to put them on the ground and nowhere else,
+    -- because a belt is often the nearest room there is and a belt that takes the overflow
+    -- back is a belt that stays full -- but buying the rate at that price is buying it by
+    -- not doing the job. What it costs is in the setting's own description.
+    --
+    -- The same again with the setting at its default, which is the harder half of it.
+    -- Gathering tops one heap up until it will hold no more, so most readings make nothing
+    -- new on the ground at all -- and what this mod put there is still what fell this
+    -- reading, so a belt touching that heap should get it. Without that a dead end
+    -- gathering into piles reached a passing belt only on the reading that starts a fresh
+    -- heap, which is once every fifty to two hundred items.
+    set("belt_overflow_spill_stacks", true)
+    world.stacking(3)
+    local line = {}
+    for n = 0, 5 do line[#line + 1] = world.place("express-transport-belt", n, 0, E) end
+    local passing = {}
+    for n = 0, 19 do passing[#passing + 1] = world.place("transport-belt", n, 2, E) end
+    world.refresh()
+    local fed = 0
+    for n = 1, 1200 do
+      after_ticks(n, function()
+        if line[1].get_transport_line(1).insert_at_back({ name = "iron-plate", count = 4 }, 4) then
+          fed = fed + 4
+        end
+      end)
+    end
+    after_ticks(1250, function()
+      assert.is_true(world.on_belts(passing) > 0,
+        "nothing reached the belt running past, so a heap beside one is never offered")
       assert.are.equal(fed,
         world.on_belts(line) + world.on_belts(passing) + world.loose(),
         ("%d went on; %d on the line, %d on the passing belt, %d on the ground"):format(

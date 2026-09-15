@@ -5,11 +5,14 @@
 ---@field indicator? uint64 the id of the mark drawn over this belt, if any
 ---@field edges? { [integer]: MapPosition } the hole in the world this lane last used
 ---@field heads? { [integer]: number } where the front item on each lane sat at the last look
----@field sources? { [integer]: BeltLikeEntity } which belt each lane is being taken from
----@field reaches? { [integer]: number } how far the last spill on each lane landed
+---@field piles? { [integer]: LuaEntity } the heap each lane last made, which the next spill tops up
+---@field nowhere? { [integer]: uint } the tick each lane last found nowhere at all to put an overflow
+---@field handed? { [integer]: uint } when something else last took the front of each lane
+---@field alone? boolean whether nothing whatever lies downstream of this belt
 ---@field interval? integer how many ticks between looks at this belt
 ---@field speed? number how far this belt carries an item in a tick
 ---@field quiet? integer how many readings in a row found nothing to do here
+---@field served? boolean whether an inserter picks up from this belt, so it will fill again
 ---@field defer? uint the tick before which nothing on this belt can have reached the end
 ---@field looked? uint the tick this belt was last looked at
 ---@field expect? { [integer]: uint } the id of the item each lane should find at its front
@@ -30,6 +33,7 @@
 ---to index yet. A class does the same job without running anything.
 ---@class BeltOverflowStorage
 ---@field terminal_belts { [uint]: TerminalBelt } every belt that might be the start of an overflow, by unit number
+---@field belt_index { [uint]: { [number]: BeltLikeEntity } } which belt stands on each tile, by surface
 ---
 ---Nothing is assigned here on purpose. Writing to storage while control.lua is being read
 ---would either do nothing or replace the engine's own table with whatever it happens to
@@ -226,6 +230,50 @@ local function terminal_belt_lines(args)
   return NO_LINES
 end
 
+--- How far an inserter's middle may be from a belt it picks up from. A long-handed inserter
+--- reaches two tiles; three leaves room for a modded one without searching a yard.
+local INSERTER_REACH = 3
+
+---Whether anything unloads this belt by hand, which says it will fill again whatever a
+---reading happens to find on it now.
+---
+---Asked of the map rather than worked out from the readings. The readings do answer it, in
+---`handed`, but only after they have watched something take an item -- and the belt this is
+---for is one that reads as empty, backs off to the cap and fills again in between. An
+---inserter says so in advance.
+---
+---Only inserters. A mining drill puts things onto a belt rather than taking them off, and
+---anything else that empties the end of a line is a belt, a loader or a splitter, all of
+---which are already in `belt_neighbours` and make the belt not a dead end at all.
+---
+---Paid once when a belt is judged, not once a reading: a terminal belt is judged when
+---something near it changes and once per cycle of the background reading, so on a real save
+---this is about one area query a tick across the whole map.
+---@param entity BeltLikeEntity
+---@return boolean
+local function anything_unloads(entity)
+  local found = entity.surface.find_entities_filtered{
+    position = entity.position, radius = INSERTER_REACH, type = "inserter" }
+  if #found == 0 then return false end
+  -- Where it reaches, rather than what it has hold of. `pickup_target` is the obvious
+  -- question and it answers nil on an inserter built in the tick this is asked -- the
+  -- target is resolved later -- so a belt and the inserter that serves it, built together,
+  -- read as unserved for as long as it took the background reading to come round.
+  -- `pickup_position` is geometry and is right immediately.
+  local box = entity.bounding_box
+  for i = 1, #found do
+    local inserter = found[i]
+    if inserter.valid then
+      local at = inserter.pickup_position
+      if at.x >= box.left_top.x and at.x <= box.right_bottom.x
+          and at.y >= box.left_top.y and at.y <= box.right_bottom.y then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 ---Draw a mark over a belt that might overflow, if the setting is on.
 ---
 ---A drawing rather than an entity. It is not on the map at all: nothing can walk into it,
@@ -236,8 +284,32 @@ end
 ---whole map to tidy up.
 ---@param entity BeltLikeEntity The entity to draw a mark over
 ---@return uint64? The id of what was drawn, or nil if marks are switched off
-local function create_indicator(entity)
-  if not settings.global['belt_overflow_draw_indicators'].value then return nil end
+--- Which players have asked for belts to be marked, by index, or nil if it wants working
+--- out again. Held rather than asked for on every belt, because the reading registers belts
+--- by the sixty-four a tick and each would otherwise walk the player list.
+local marked_by = nil
+
+---@return uint[]
+local function who_marks()
+  if marked_by == nil then
+    marked_by = {}
+    for index, player in pairs(game.players) do
+      if settings.get_player_settings(player)["belt_overflow_draw_indicators"].value then
+        marked_by[#marked_by + 1] = index
+      end
+    end
+  end
+  return marked_by
+end
+
+---@param entity BeltLikeEntity The entity to draw a mark over
+---@param who uint[]? the players to draw it for, worked out if not given
+---@return uint64? The id of what was drawn, or nil if nobody has asked for marks
+local function create_indicator(entity, who)
+  who = who or who_marks()
+  -- Nobody is looking, so nothing is drawn. An empty list of players would be a drawing
+  -- shown to nobody, which costs the same as one shown to somebody.
+  if #who == 0 then return nil end
   local sprite, orientation = "belt-overflow-indicator", 0
   if entity.type == "splitter" then
     -- a splitter is two tiles across the way it faces, and a drawing can be turned where
@@ -251,6 +323,7 @@ local function create_indicator(entity)
     target = entity,
     surface = entity.surface,
     render_layer = "wires",
+    players = who,
   }.id
 end
 
@@ -283,78 +356,8 @@ local LANES = {["transport-belt"]=2, ["underground-belt"]=4, ["linked-belt"]=2,
                ["splitter"]=8}
 
 
----Everything riding on the one lane a spill from this reading could come straight back onto.
----
----Two belts, not one, once the hand has moved back up the line: the dead end the item is
----aimed past, and the belt the item was just taken from. Spilling looks outward for
----somewhere with room, and the room it finds first can be the very gap this reading has
----this moment made on the belt behind -- so one belt takes the item off and puts it back,
----round and round, while the dead end in front is never emptied at all.
----
----One lane of each, and not the whole belt. The sibling lane of a dead end is a dead end
----in its own right, with its own room and its own reading, so an item landing there has
----not come back to the jam at all -- it has been handed to the lane next door, which will
----shed it in its own time. Counting both lanes called every one of those a return and
----walked the hand back up the line for it, and since the ground beside a busy dead end
----fills up in seconds, that is a line whose hand is forever marching backwards. It shows
----as a stutter every few seconds on an express belt fed at full rate.
----
----Measured on a megabase: an underground entrance on Aquilo with both lanes full, the hand
----parked one belt back, and 148 spills in a row landing on that same belt a tile away.
----Counting the dead end alone saw none of them, so every one was called a success and the
----belt sat there full for the whole run.
----
----Two is enough even when the hand is several belts back. The belts between the two are
----packed -- that is why the hand moved past them -- and the slot this reading has just
----cleared on the source is emptied before the spill goes looking, in the same tick, so it
----is the nearest room on any belt of this line. A gap on a jammed line fills from behind,
----not from ahead, so it cannot have drifted onto a belt in between by the time the spill
----searches.
----@param entity BeltLikeEntity the belt the item is aimed past
----@param source BeltLikeEntity? the belt it was taken from, when that is another belt
----@return integer
-local function items_on_either(entity, entity_line, source, source_line)
-  local total = entity.get_transport_line(entity_line).get_item_count()
-  if source and source ~= entity and source.valid then
-    total = total + source.get_transport_line(source_line).get_item_count()
-  end
-  return total
-end
 
----The belt feeding this one, if there is exactly one worth following back to.
----
----Used when a dead end has buried itself: what comes off it has to come from somewhere, and
----the belt behind is holding the same jam. A side load has more than one feeder and there
----is no one belt behind, so those are left alone.
----@param entity BeltLikeEntity
----@return BeltLikeEntity?
-local function belt_behind(entity)
-  local feeders = (entity.belt_neighbours or {}).inputs or {}
-  local only
-  for i = 1, #feeders do
-    local feeder = feeders[i]
-    if BELT_TYPES[feeder.type] then
-      if only then return nil end
-      only = feeder
-    end
-  end
-  if entity.type == "underground-belt" and entity.belt_to_ground_type == "output" then
-    -- the buried run is what feeds an exit, and its far half is the belt behind
-    only = entity.underground_belt_neighbour or only
-  end
-  return only
-end
 
----How far apart two spots are.
----@param a MapPosition|Vector
----@param b MapPosition|Vector
----@return number
-local function apart(a, b)
-  local ax, ay = a.x or a[1], a.y or a[2]
-  local bx, by = b.x or b[1], b.y or b[2]
-  local dx, dy = ax - bx, ay - by
-  return math.sqrt((dx * dx) + (dy * dy))
-end
 
 ---Forget a terminal belt.
 ---
@@ -393,6 +396,81 @@ local function packed_position(position)
   return (math.floor(position.x) + 1048576) * 2097152 + (math.floor(position.y) + 1048576)
 end
 
+--- Which belt stands on a tile, by surface, so that an overflow that has landed on the
+--- ground can be handed to a belt touching it without asking the engine to search.
+---
+--- Measured in test/probe/index.sh against the two ways of asking the engine: three point
+--- queries cost 4.13us a landing, one area query over the 2x2 block 1.64us, and this 0.31us.
+--- It costs 4.01 bytes of save a belt, beside the 3.8 already spent remembering where each
+--- belt stands, which is some 269KB on the 66,981 belt-likes of a real Space Age save.
+---
+--- Kept honest by two rules rather than by careful bookkeeping, because a destruction notice
+--- arrives a tick after the belt has gone and names a number rather than a place:
+---
+---   a lookup that finds an invalid entity drops the entry and answers nothing
+---   an erase only ever drops an entry that has gone invalid
+---
+--- The second is what makes a fast replace safe. The new belt writes its own entry as it is
+--- built; the old belt's notice arrives afterwards and finds a valid entity there, which is
+--- the new one, and leaves it alone.
+---@param tx integer
+---@param ty integer
+---@return number
+local function tile_key(tx, ty)
+  return (tx + 1048576) * 2097152 + (ty + 1048576)
+end
+
+---Write a belt into the index, on every tile it stands on.
+---
+---Every tile, so that a splitter answers on both of its halves. Read off the bounding box
+---rather than worked out from the direction, which would need a table per kind of belt and
+---would be wrong the moment a mod shipped one of another size.
+---@param entity BeltLikeEntity
+local function index_belt(entity)
+  local all = storage.belt_index
+  if all == nil then all = {} storage.belt_index = all end
+  local surface_index = entity.surface.index
+  local here = all[surface_index]
+  if here == nil then here = {} all[surface_index] = here end
+  local box = entity.bounding_box
+  for tx = math.floor(box.left_top.x), math.ceil(box.right_bottom.x) - 1 do
+    for ty = math.floor(box.left_top.y), math.ceil(box.right_bottom.y) - 1 do
+      here[tile_key(tx, ty)] = entity
+    end
+  end
+end
+
+---Drop whatever the index holds for a tile, if what it holds has gone.
+---@param surface_index uint
+---@param packed number where the belt stood, as remember wrote it down
+local function unindex_belt(surface_index, packed)
+  local here = storage.belt_index and storage.belt_index[surface_index]
+  if here == nil then return end
+  local x = math.floor(packed / 2097152)
+  local tx, ty = x - 1048576, packed - x * 2097152 - 1048576
+  -- Only the tile the belt's own position names. A splitter's other half is left to be
+  -- dropped by the next lookup that finds it invalid, which costs one comparison and saves
+  -- having to remember which way round the splitter was.
+  local key = tile_key(tx, ty)
+  local was = here[key]
+  if was ~= nil and not was.valid then here[key] = nil end
+end
+
+---The belt standing on a tile, if the mod has met one there and it is still there.
+---@param surface_index uint
+---@param tx integer
+---@param ty integer
+---@return BeltLikeEntity?
+local function belt_at(surface_index, tx, ty)
+  local here = storage.belt_index and storage.belt_index[surface_index]
+  if here == nil then return nil end
+  local key = tile_key(tx, ty)
+  local belt = here[key]
+  if belt == nil then return nil end
+  if not belt.valid then here[key] = nil return nil end
+  return belt
+end
+
 ---@param packed number
 ---@return MapPosition
 local function unpacked_position(packed)
@@ -425,6 +503,11 @@ local function remember(entity)
   if here[unit_number] ~= nil then return end
   script.register_on_object_destroyed(entity)
   here[unit_number] = packed_position(entity.position)
+  -- Belts only. A loader is remembered because one appearing in front of a belt changes
+  -- that belt's answer, but it is never somewhere this mod puts an overflow: it moves what
+  -- its chest will take and no more, and handing it items is how a belt feeding one used to
+  -- mint them.
+  if BELT_TYPES[entity.type] then index_belt(entity) end
 end
 
 ---Stop expecting to hear about this belt, because we have just heard about it another way.
@@ -437,8 +520,13 @@ end
 ---@param unit_number uint?
 local function forget(unit_number)
   if unit_number == nil or storage.belt_positions == nil then return end
-  for _, here in pairs(storage.belt_positions) do
-    if here[unit_number] ~= nil then here[unit_number] = nil return end
+  for surface_index, here in pairs(storage.belt_positions) do
+    local packed = here[unit_number]
+    if packed ~= nil then
+      here[unit_number] = nil
+      unindex_belt(surface_index, packed)
+      return
+    end
   end
 end
 
@@ -500,6 +588,20 @@ end
 --- while it was being left alone.
 local QUIET_CAP = 60
 
+--- How long a belt something is known to unload is left between looks, at most.
+---
+--- The backoff above only ever reaches a belt carrying nothing at all, and the belt that
+--- keeps turning up in a megabase audit is exactly that: a dead end an inserter empties as
+--- fast as it fills, so it reads as empty, backs off to the cap, and then fills while nobody
+--- is looking. An inserter picking up from it says in advance what the readings would only
+--- work out afterwards, so such a belt is never left the full second.
+---
+--- A quarter second, which is the rolling look's own cycle: backing off further than that
+--- buys nothing on a belt the sweep is coming round to anyway. It costs four readings a
+--- second on a served belt that is standing empty, against one.
+local SERVED_CAP = 15
+
+
 --- How far a front item may drift between one look and the next and still count as standing
 --- still. The looks are a tick apart and the slowest belt moves an item a thirty-second of
 --- a tile in that time, so anything under this is the same item in the same place.
@@ -518,6 +620,487 @@ local NOT_MOVED = 0.001
 --- enough to cover the slowest of them between swings.
 local HANDED_WINDOW = 600
 
+
+--- Overflows that have been put down this tick and the stacks the belts are still owed for
+--- them. Nothing is taken off a belt until every spill of the tick has been and gone, so
+--- that no reading can leave a hole for another reading's spill to fall into.
+---
+--- A local rather than something stored, because it never outlives the tick that fills it:
+--- settle_overflows runs at the end of every on_tick that could have added to it.
+local owed = {}
+local owed_n = 0
+
+--- How many separately dropped items of overflow a tile of ground holds. Measured in
+--- test/probe/spill.sh: they land on a grid of about a third of a tile, so three to a side.
+local PER_TILE = 9
+
+--- The furthest an overflow is ever offered from where it landed, however much has been put
+--- down. Three tiles is about what spilling itself used to reach for a belt before this mod
+--- did its own choosing, and it keeps the worst case at seven rings of index lookups.
+local SPREAD_CAP = 3
+
+--- How far into a tile an item has to sit before it counts as up against the edge of the
+--- world or the edge of a lake, and slides in.
+---
+--- Tighter than what a belt is offered one at, and deliberately so. A belt reaches out and
+--- sweeps up what is lying near it; water and a hole take only what has actually come to
+--- rest over the brink, and getting that wrong destroys the item rather than moving it.
+---
+--- The lowest number that works, and the window it has to fit in is four hundredths of a
+--- tile wide. Both ends of it are measured.
+---
+--- The floor is how near the water a spill will put anything. On an open shore the gaps
+--- between an item and the waterline come out at 0.23, 0.36, 0.58, 0.70 and 0.92 of a tile,
+--- and 0.23 is as near as it ever gets. Swept against a shoreline of 374 items:
+---
+---   0.22  nothing goes in      0.24  168 go in
+---   0.23  nothing goes in      0.25  168 go in
+---
+--- so at or under 0.23 this feature is quietly dead and the ground simply fills up.
+---
+--- The ceiling is where a spill is hemmed in instead -- a belt on a causeway one tile wide
+--- with water either side. There the engine lays its items at 0.27 and 0.73 and no nearer an
+--- edge, so anything over 0.27 takes the lot and the belt loses everything it sheds.
+---
+--- 0.24 rather than 0.25 or 0.26 because the two failures are not equal. Too low and nothing
+--- is destroyed that should have been, which is untidy; too high and things are destroyed
+--- that should not have been, which is a hole in somebody's factory. Erring low is the same
+--- way round this mod errs everywhere else.
+---
+--- A number to re-measure rather than to trust, if the engine ever packs items differently.
+local AT_THE_BRINK = 0.24
+
+--- How far into a tile an item has to sit before the tile that way is close enough to be
+--- touching it. Spilled items land on a grid of about a third of a tile, measured at
+--- offsets near 0.20, 0.52 and 0.86, so each axis is plainly in the low third, the middle
+--- or the high third and this never has to decide a close one.
+local NEAR_EDGE = 0.34
+
+--- How far a spill may look for somewhere to put an item when the player has not said.
+---
+--- The setting's own answer is "as far as it takes", and an unbounded spill does not come
+--- back at all when nothing in a surface's generated chunks will take the item: not slowly,
+--- not with an error, but never, until the process is killed. It does not grow the world to
+--- look further either -- the chunk count is the same on both sides of every call that does
+--- return. Measured six ways in test/probe/README.md, where `max_radius` turns out
+--- to be the whole of what decides it: neither `allow_belts` nor
+--- `use_start_position_on_failure` makes any difference, and it is not peculiar to space
+--- platforms, which are only the easiest way to arrange a surface with nowhere on it.
+---
+--- It was safe here only by luck. While spilling was allowed onto belts the search stopped
+--- on the first belt it found and never had to discover there was nothing; the moment belts
+--- were ruled out, a belt on a platform whose floor is built up had no candidate at all and
+--- the suite hung on it.
+---
+--- Generous against anything ever seen: nine hundred spills into open ground reached seven
+--- tiles, and a belt whose surroundings were covered reached three and a half.
+local SPILL_CEILING = 32
+
+--- How long a belt that could put its overflow nowhere at all is left before it tries
+--- again. Failing costs a search of everything within the ceiling above, and a belt walled
+--- in by water or standing on a full platform fails every reading until the world changes,
+--- so it is worth paying once a second rather than once a tick.
+local NOWHERE_WAIT = 60
+
+--- How far to look for the edge of a platform, growing until something is found, so that a
+--- belt in the middle of a crowded floor does not pay for a search of the whole surface
+--- while one at the rim pays for four tiles' worth.
+local VOID_REACH = { 4, 12, 32 }
+
+---The nearest hole in the world to a spot, if there is one within reach.
+---
+---Asked of the tiles by what they collide with rather than by name, so that anything that
+---is a hole counts, whatever a mod calls it.
+---@param surface LuaSurface
+---@param from Vector
+---@param limit integer? how far to look, or nil for as far as it takes
+---@return MapPosition?
+local function nearest_void(surface, from, limit)
+  for _, radius in ipairs(VOID_REACH) do
+    if limit and radius > limit then radius = limit end
+    local tiles = surface.find_tiles_filtered{
+      position = { from[1], from[2] }, radius = radius, collision_mask = "empty_space" }
+    local best, nearest
+    for i = 1, #tiles do
+      local at = tiles[i].position
+      local dx, dy = (at.x + 0.5) - from[1], (at.y + 0.5) - from[2]
+      local away = (dx * dx) + (dy * dy)
+      if nearest == nil or away < nearest then best, nearest = at, away end
+    end
+    if best then return { x = best.x + 0.5, y = best.y + 0.5 } end
+    if limit and radius >= limit then return nil end
+  end
+  return nil
+end
+
+---Whether anything is waiting at the end of this belt to take what reaches it.
+---
+---The same question, and the same answer, that decides whether the front stack of a lane is
+---held back for whoever is about to be handed it: something the map can see downstream, an
+---inserter picking up, or something having taken from it lately.
+---@param belt BeltLikeEntity
+---@param tick uint
+---@return boolean
+local function anything_waits_at(belt, tick)
+  local record = storage.terminal_belts[belt.unit_number]
+  -- Not a dead end this mod watches at all, so something downstream is taking it.
+  if record == nil then return true end
+  if not record.alone then return true end
+  if record.served then return true end
+  for _, line in ipairs(record.lines) do
+    local handed = record.handed and record.handed[line]
+    if handed and (tick - handed) <= HANDED_WINDOW then return true end
+  end
+  return false
+end
+
+---Whether an item put on this belt would be better off left where it fell.
+---
+---Two questions, and neither of them is "does this belt come back round to the jam".
+---
+---It used to be. A walk went forward up to eight belts looking for the one the item had
+---come off, and refused anything that reached it, on the grounds that an item put back on
+---the run feeding a jam only rides to the jam and is shed again. That is true and it does
+---not matter: a belt that is part of a jam is full, so `can_insert_at` refuses it without
+---being asked twice, and a belt with room on it is one the item can genuinely ride. Putting
+---it there fills the loop up, and once the loop is full it is a jam like any other and
+---sheds to the ground from wherever it stands. Letting that happen is both what would
+---happen physically and one fewer rule.
+---
+---What is left is the pair that cannot come right on their own:
+---
+---  the belt it just came off, where putting it back is not a loop but a no-op;
+---  a belt nobody is waiting at the end of, which can only shed it again a tile further on,
+---  having cost a reading and a spill to get it there.
+---@param belt BeltLikeEntity
+---@param target BeltLikeEntity
+---@param tick uint
+---@return boolean
+local function poor_destination(belt, target, tick)
+  if belt == target then return true end
+  return not anything_waits_at(belt, tick)
+end
+
+---Which lane of a belt runs nearest a spot, and where along it that spot falls.
+---
+---The engine maps a linear position to the map and not the other way, so this walks the
+---lane and keeps the nearest sample. Bounded by line_length rather than by 1: a curved
+---belt's lanes are 0.414 and 1.152 long, and get_line_item_position clamps anything past
+---the end, so three different positions on the short lane all answer the same spot.
+---@param belt BeltLikeEntity
+---@param at MapPosition
+---@return LuaTransportLine? line
+---@return number position
+local function lane_nearest(belt, at)
+  local best_line, best_at, best_gap
+  -- An underground's buried pair is skipped. Its lanes are as real as the other two and an
+  -- item would ride them perfectly well, but it would do it out of sight, appearing at the
+  -- far end of a run the player never saw it enter.
+  local lanes = belt.type == "underground-belt" and 2 or (LANES[belt.type] or 2)
+  for n = 1, lanes do
+    local line = belt.get_transport_line(n)
+    local length = line.line_length
+    -- Stepped by half what the lane packs its items at, and never more coarsely than
+    -- eighths whatever the lane's length. Quarters were tried and a splitter's lanes are
+    -- shaped enough that the nearest of four samples was the wrong spot: the test for a
+    -- belt side loading into a splitter caught it.
+    local steps = math.max(8, math.ceil(length / (ITEM_SPACING / 2)))
+    local step = length / steps
+    for p = 0, steps do
+      local where = p * step
+      local spot = line.get_line_item_position(where)
+      local dx, dy = spot.x - at.x, spot.y - at.y
+      local gap = dx * dx + dy * dy
+      if best_gap == nil or gap < best_gap then
+        best_gap, best_line, best_at = gap, line, where
+      end
+    end
+  end
+  return best_line, best_at or 0
+end
+
+---A belt with room on it, touching the tile something is lying on.
+---
+---Which tiles those are is decided by where in its tile the thing sits: the middle third on
+---both axes means nothing is touching it and nothing is looked up, one edge means one
+---neighbouring tile, a corner means three. Over the nine that averages sixteen ninths,
+---about 1.8 lookups an overflow, and each is a table index rather than a search of the map.
+---
+---Never the belt the item came off, nor anything that leads back to it within a few belts:
+---that belt is the jam, and putting the item back is what this whole arrangement exists to
+---stop. line_equals cannot answer that question -- see leads_back_to, which can.
+---Further out than that once enough has been put down here that the ground in between
+---would have been covered by it. What comes off a belt lands in one heap or as loose items
+---depending on a setting, and that setting is meant to decide how tidy the ground looks and
+---nothing else -- so a belt a tile away has to be reachable either way, or gathering would
+---quietly stop a dead end polluting the bus beside it. `spread` is how far the overflow has
+---got, or would have got if it were lying about instead of stacked up.
+---@param owing table
+---@param at MapPosition where the thing being offered is lying
+---@param surface_index uint
+---@return LuaTransportLine? line
+---@return number position
+---The tiles something lying at a spot is touching: none, one or three.
+---
+---Which they are is decided by where in its tile the thing sits. Items on the ground land on
+---a grid of about a third of a tile, so on each axis it is plainly in the low third, the
+---middle or the high third, and this never has to decide a close one.
+---@param at MapPosition
+---@param margin number? how near an edge counts as touching, a third of a tile by default
+---@return integer[][] tiles
+---@return integer tx
+---@return integer ty
+local function touching_tiles(at, margin)
+  margin = margin or NEAR_EDGE
+  local tx, ty = math.floor(at.x), math.floor(at.y)
+  local fx, fy = at.x - tx, at.y - ty
+  local sx = (fx < margin and -1) or (fx > 1 - margin and 1) or 0
+  local sy = (fy < margin and -1) or (fy > 1 - margin and 1) or 0
+  local tiles = {}
+  if sx ~= 0 then tiles[#tiles + 1] = { tx + sx, ty } end
+  if sy ~= 0 then tiles[#tiles + 1] = { tx, ty + sy } end
+  if sx ~= 0 and sy ~= 0 then tiles[#tiles + 1] = { tx + sx, ty + sy } end
+  return tiles, tx, ty
+end
+
+---Water, or a hole in the world, touching where something has landed.
+---
+---An item lying against the edge of a lake slides in, and one lying against the edge of a
+---space platform goes over it. Both are asked the same way an overflow is offered to a belt
+----- by which tiles the thing is touching -- so an item is only taken by what it is actually
+---up against, and one that landed square in the middle of its tile is up against nothing.
+---
+---A hole is asked about first, because a hole answers to the water layer as well as its own.
+---@param surface LuaSurface
+---@param at MapPosition
+---@return "water"|"void"|nil
+local function hazard_beside(surface, at)
+  for _, tile in ipairs(touching_tiles(at, AT_THE_BRINK)) do
+    local ground = surface.get_tile(tile[1], tile[2])
+    if ground.valid then
+      if ground.collides_with("empty_space") then return "void" end
+      if ground.collides_with("water_tile") then return "water" end
+    end
+  end
+  return nil
+end
+
+local function belt_beside(owing, at, surface_index)
+  local tries, tx, ty = touching_tiles(at)
+  -- Rounded rather than truncated: a disc of 1.9 tiles reaches well into the tile two away,
+  -- and it is the reaching that is being asked about.
+  local reach = math.floor((owing.spread or 0) + 0.5)
+  if #tries == 0 and reach < 1 then return nil, 0 end
+  -- Outward a ring at a time, so a belt close by is found before one further off. A tile
+  -- already tried above is tried again rather than remembered, which costs one lookup and
+  -- saves keeping a set.
+  for ring = 1, reach do
+    for dx = -ring, ring do
+      for dy = -ring, ring do
+        if math.max(dx < 0 and -dx or dx, dy < 0 and -dy or dy) == ring then
+          tries[#tries + 1] = { tx + dx, ty + dy }
+        end
+      end
+    end
+  end
+  for _, tile in ipairs(tries) do
+    local belt = belt_at(surface_index, tile[1], tile[2])
+    if belt and not poor_destination(belt, owing.belt, owing.tick) then
+      local line, where = lane_nearest(belt, at)
+      if line and line.can_insert_at(where) then return line, where end
+    end
+  end
+  return nil, 0
+end
+
+---Hand what a spill left on the ground to a belt touching the tile it landed on.
+---@param owing table
+---@param ground LuaEntity what a spill put on the ground
+---@return boolean whether a belt took it
+local function offer_to_belt(owing, ground)
+  if ground == nil or not ground.valid or not owing.belt.valid then return false end
+  local held = ground.stack
+  if not held.valid_for_read then return false end
+  local line, where = belt_beside(owing, ground.position, ground.surface.index)
+  if line == nil then return false end
+  -- A belt slot holds one stack and a heap on the ground can hold fifty, so what goes on
+  -- is a stack's worth and the rest stays where it fell. Splitting rather than refusing,
+  -- because a heap beside a belt with room on it is exactly the picture this mod is for.
+  local room = 1 + owing.belt.force.belt_stack_size_bonus
+  local moving = room
+  if held.count < moving then moving = held.count end
+  if owing.limit and owing.limit < moving then moving = owing.limit end
+  if moving < 1 then return false end
+  if not line.insert_at(where, { name = held.name, count = moving,
+      quality = held.quality and held.quality.name or nil }, room) then return false end
+  -- Taken off the ground only once the belt has it. The other way round loses the item
+  -- whenever the insert refuses, and this way round cannot make one: insert_at has already
+  -- said yes, and the heap is still there to take from.
+  if held.count > moving then held.count = held.count - moving else ground.destroy() end
+  if owing.limit then owing.limit = owing.limit - moving end
+  return true
+end
+
+---Hand an overflow the ground would not take to a belt beside where it was aimed.
+---
+---Nothing landed, so there is no heap to offer and the item is still riding the belt it
+---came off. What goes on the other belt is the whole of it: the stack came off one belt
+---slot, and a belt slot is what the other one has room for.
+---@param owing table
+---@return boolean whether a belt took it
+local function offer_aimed(owing)
+  if not owing.belt.valid then return false end
+  local aimed = { x = owing.aimed[1], y = owing.aimed[2] }
+  local line, where = belt_beside(owing, aimed, owing.belt.surface.index)
+  if line == nil then return false end
+  local room = 1 + owing.belt.force.belt_stack_size_bonus
+  if owing.count > room then return false end
+  return line.insert_at(where, owing.stack, room)
+end
+
+---What a landing is up against, once no belt will have it: water it can slide into, or a
+---hole it can go over the side into.
+---
+---Only what this reading put there. A heap is topped up in place, so the one lying by the
+---water may hold fifty items that were already there and are nothing to do with this spill.
+---@param owing table
+---@param ground LuaEntity
+---@return boolean whether the landing was taken
+local function hazard_takes(owing, ground)
+  if ground == nil or not ground.valid then return false end
+  local held = ground.stack
+  if not held.valid_for_read then return false end
+  local surface = ground.surface
+  local what = hazard_beside(surface, ground.position)
+  if what == nil then return false end
+
+  local going = held.count
+  if owing.limit and owing.limit < going then going = owing.limit end
+  if going < 1 then return false end
+
+  if what == "void" then
+    local platform = surface.platform
+    -- A hole anywhere but a platform is not somewhere to put an item, it is somewhere an
+    -- item would cease to exist, and only a platform throws things clear on purpose.
+    if platform == nil then return false end
+
+    -- Outward from the middle of the tile it is lying in, which is the way it is already
+    -- leaning: an item sitting at two o'clock in its tile goes off to the north east. Aimed
+    -- instead at the middle of whichever bordering tile happened to be the hole, it went
+    -- south east -- toward the middle of the tile next door, which is not a direction
+    -- anything slides.
+    local at = ground.position
+    local tx, ty = math.floor(at.x), math.floor(at.y)
+    local dx, dy = at.x - (tx + 0.5), at.y - (ty + 0.5)
+    local away = math.sqrt((dx * dx) + (dy * dy))
+    if away < 0.001 then dx, dy, away = owing.ahead[1], owing.ahead[2], 1 end
+    platform.eject_item({ name = held.name, count = going,
+      quality = held.quality and held.quality.name or nil },
+      at, { dx / away, dy / away })
+  end
+
+  if held.count > going then held.count = held.count - going else ground.destroy() end
+  if owing.limit then owing.limit = owing.limit - going end
+  return true
+end
+
+---Throw an overflow off the side of a space platform.
+---
+---A platform's floor is all the floor there is: looking further out finds more of the same
+---and then the edge. Over the side is where the rest of a platform's overflow goes, so an
+---item nothing on board will take can go the same way rather than stay on a stuck belt.
+---
+---This used to be done while the belt was being read, and was taken out altogether for a
+---while because an empty answer from a spill might have meant a belt had the item, so
+---throwing it over the side as well threw a second copy into space. There is no such doubt
+---left. It happens here rather than at the reading so that a belt gets first refusal: an
+---item a passing belt would have carried away should not be thrown into space because the
+---floor beneath it happened to be full.
+---@param owing table
+---@return boolean whether it went over the side
+local function throw_clear(owing)
+  if not owing.belt.valid then return false end
+  local surface = owing.belt.surface
+  local platform = surface.platform
+  if platform == nil then return false end
+  local edge = nearest_void(surface, owing.aimed, spill_reach)
+  if edge == nil then return false end
+  local dx, dy = edge.x - owing.aimed[1], edge.y - owing.aimed[2]
+  local away = math.sqrt((dx * dx) + (dy * dy))
+  if away < 0.001 then dx, dy, away = owing.ahead[1], owing.ahead[2], 1 end
+  platform.eject_item(owing.stack, edge, { dx / away, dy / away })
+  return true
+end
+
+---Settle everything this tick put down: offer each landing to a belt, and only then take
+---off the belts what they are owed.
+---
+---The order is the point. While anything is still looking for somewhere to go, no belt has
+---a hole in it that this mod made; the holes all appear afterwards, when nothing is looking.
+local function settle_overflows(tick)
+  if owed_n == 0 then return end
+  for i = 1, owed_n do
+    local owing = owed[i]
+    if owing.landed then
+      -- On the ground already. A belt touching where it fell may carry it away, and where
+      -- none will, what it is lying against may take it: the edge of a lake or the edge of
+      -- the world. A belt first, so that nothing is thrown into either that would have been
+      -- carried off instead.
+      for j = 1, #owing.landed do
+        local ground = owing.landed[j]
+        if not offer_to_belt(owing, ground) then hazard_takes(owing, ground) end
+      end
+    elseif not owing.settled then
+      -- The ground would not have it. A belt beside where it was aimed comes first, and
+      -- only if there is no such belt does it go over the side of a platform.
+      owing.settled = offer_aimed(owing) or throw_clear(owing)
+    end
+  end
+  for i = 1, owed_n do
+    local owing = owed[i]
+    owed[i] = nil
+    local record = owing.record
+    if not owing.settled then
+      -- Nowhere at all: no ground, no belt, and no edge to throw it off. The item stays
+      -- where it is, which leaves the belt jammed and loses nothing -- a jammed belt is a
+      -- nuisance and a missing iron plate is a hole in the factory. Finding this out costs
+      -- a search of everything within reach and the answer will not change until the world
+      -- does, so the belt is left alone for a while, and the front of the lane is put back
+      -- the way it was so that the next reading is not spent discovering nothing left.
+      record.nowhere = record.nowhere or {}
+      record.nowhere[owing.lane] = tick
+      local was = owing.was_front
+      record.heads[owing.lane] = was and was.position or nil
+      record.expect[owing.lane] = was and was.unique_id or nil
+    end
+    local line = owing.line
+    if owing.settled and line.valid then
+      if record.nowhere then record.nowhere[owing.lane] = nil end
+      -- Which stack it comes out of does not matter, only that this many of this item come
+      -- off this lane: one iron plate is another. So the slot is asked whether it can
+      -- satisfy the debt rather than whether it is the same stack that was read, and where
+      -- it cannot, remove_item takes them from wherever they are -- from the front, and
+      -- across two stacks if one will not cover it, measured in test/probe/spill.sh.
+      --
+      -- Read again rather than kept from before. A LuaItemStack taken from a transport line
+      -- goes stale the moment anything changes on that line: after an insert ahead of it,
+      -- the one that was read reports valid_for_read false, naming neither the stack it
+      -- named before nor whatever now sits at that index.
+      local wanted = owing.stack
+      local taken = owing.count
+      local slot = line[owing.index]
+      if slot and slot.valid_for_read and slot.name == wanted.name
+          and (slot.quality and slot.quality.name or "normal") == (wanted.quality or "normal")
+          and slot.count >= taken then
+        if slot.count > taken then slot.count = slot.count - taken else slot.clear() end
+      else
+        line.remove_item(wanted)
+      end
+    end
+  end
+  owed_n = 0
+end
+
 ---Look at one watched belt, if it is time to, and shed a stack if it is stuck.
 ---
 ---Being time to is decided here rather than by the caller, because it is the same answer
@@ -535,8 +1118,11 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
   -- else the mod does put together.
   local interval = terminal_belt.interval
   if interval and terminal_belt.quiet then
-    -- twice as long for every reading that found nothing, up to the cap
-    interval = math.min(QUIET_CAP, interval * (2 ^ terminal_belt.quiet))
+    -- twice as long for every reading that found nothing, up to the cap -- a lower one
+    -- where something is known to unload this belt, since that is a belt which will fill
+    -- again shortly whatever this reading found
+    local cap = terminal_belt.served and SERVED_CAP or QUIET_CAP
+    interval = math.min(cap, interval * (2 ^ terminal_belt.quiet))
     interval = math.floor(interval)
   end
   if interval == nil and terminal_belt.entity and terminal_belt.entity.valid then
@@ -580,44 +1166,19 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
     -- readings is set to.
     --- whether this reading found anything worth doing
     local busy = false
+
     --- whether any watched lane had anything on it at all
     local carrying_anything = false
     for i=1,#terminal_belt.lines do
       local line = terminal_belt.lines[i]
-      -- Where this lane's items are being taken from. Usually this belt, but a belt
-      -- that has buried itself in its own overflow reaches a point where the only
-      -- room left is the belt itself, and handing it its own item back changes
-      -- nothing. So the taking moves back up the line a belt at a time while the
-      -- putting down stays at the end of it, and the pile keeps growing outward from
-      -- where it always was.
-      terminal_belt.sources = terminal_belt.sources or {}
-      local source = terminal_belt.sources[line]
-      if source == nil or not source.valid then source = entity end
-      local source_line = line
-      if source ~= entity then
-        source_line = math.min(line, LANES[source.type] or 2)
-      end
-      local tl = source.get_transport_line(source_line)
-
-      -- Coming home when the line behind has run dry.
-      --
-      -- Taking from further back is for a belt buried in its own overflow, and it comes
-      -- home again when a spill lands nearer than the last one, which says the ground
-      -- beside the belt has opened up. That is the only way home, and it cannot be
-      -- reached from here: a hand held over an empty belt takes nothing, nothing is
-      -- spilled, no landing is measured, and so nothing ever says to come back. The belt
-      -- sits full for good while the mod looks at the wrong belt and finds it quiet.
-      --
-      -- Found on a megabase, where four dead ends were still being read every few ticks,
-      -- with both lanes on the watch list and four stacks apiece standing on them, and
-      -- the count that decides whether a belt is carrying anything was being taken from
-      -- a belt further up the line that had long since emptied.
-      if source ~= entity and tl.get_item_count() == 0 then
-        terminal_belt.sources[line] = nil
-        if terminal_belt.reaches then terminal_belt.reaches[line] = nil end
-        source, source_line = entity, line
-        tl = source.get_transport_line(source_line)
-      end
+      -- Always this belt's own lane. What comes off a dead end used to be taken from
+      -- further and further back up the line, because the mod took the item off before it
+      -- went looking for somewhere to put it, and the gap that made was the nearest free
+      -- room in the world at the moment the spill searched -- so the item came straight
+      -- back and the only escape was to take the next one from somewhere else. Nothing is
+      -- ever offered to a belt now unless this mod picks that belt on purpose, so there is
+      -- nothing to escape from and the hand stays where it belongs.
+      local tl = entity.get_transport_line(line)
 
       local item_name --[[@type string]]
       ---@type ItemStackDefinition
@@ -643,42 +1204,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       -- that something is not getting on.
       local carrying = tl.get_item_count()
       if carrying > 0 then carrying_anything = true end
-      -- A lane holding nothing but what this mod put on it.
-      --
-      -- Once the ground beside a dead end fills up, spilling finds the nearest room on the
-      -- belt itself, and on a belt carrying one thing that is the empty lane beside it.
-      -- That lane is a dead end too, so the reading would shed it straight back onto the
-      -- ground, which is a lane handing the same stacks round in a circle. It is allowed to
-      -- fill instead: what is held here is a high water mark of what this mod put there, and
-      -- the lane is left alone until it holds more than that.
-      --
-      -- Which is also the honest picture of what has happened out there. Overflow on the
-      -- lane alongside means the heap has grown across the belt, and a belt with a heap of
-      -- plates lying over it does not carry on underneath: whatever was using that lane is
-      -- buried, and the line behind it waits. It waits until the heap is cleared rather
-      -- than until the mod feels like shedding again, and the clearing is something the
-      -- spilling already watches for -- a landing nearer than the last one is a heap picked
-      -- up, mined or built over. That same moment lifts this hold.
-      local seeded = source == entity and terminal_belt.seeded
-        and terminal_belt.seeded[line] or nil
-      if seeded then
-        local held_name = terminal_belt.seeded_name and terminal_belt.seeded_name[line]
-        local wanted = carrying > seeded
-        if not wanted and held_name then
-          -- Anything on the lane that is not what was put there came from the factory,
-          -- which is the plainest statement there is that the lane is wanted again. It
-          -- catches what the count cannot on a lane with room left in it.
-          wanted = carrying > tl.get_item_count(held_name)
-        end
-        if wanted then
-          terminal_belt.seeded[line] = nil
-          if terminal_belt.seeded_name then terminal_belt.seeded_name[line] = nil end
-          seeded = nil
-        elseif carrying < seeded then
-          terminal_belt.seeded[line] = carrying
-          seeded = carrying
-        end
-      end
       local detailed = carrying > 0 and tl.get_detailed_contents() or nil
       local front = detailed and detailed[1]
       local was = terminal_belt.heads[line]
@@ -697,7 +1222,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
         terminal_belt.handed[line] = tick
       end
       local speed = terminal_belt.speed
-      if source ~= entity then speed = belt_speed_of(source) end
       -- How long it actually is since this belt was last looked at, rather than how
       -- long it was meant to be. A reading put off because nothing could have reached
       -- the end yet, or one delayed because the belt had been quiet, covers a longer
@@ -753,14 +1277,56 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
       -- behind it, or a dead end holding one last item would keep it for ever.
       local stopped = crept ~= nil and crept <= NOT_MOVED
       local slowed = crept ~= nil and crept < (since * speed) - NOT_MOVED
+      -- Whether anybody is at the end of this lane to take what reaches it, which decides
+      -- both of the questions below: how to tell that a stack is stuck, and whether the
+      -- front one may be taken. The map says whether anything is ahead; the readings say
+      -- whether anything the map cannot see, an inserter or a drill, has taken from this
+      -- lane lately; and an inserter picking up from the belt says so in advance.
+      local nobody_waits = terminal_belt.alone and not terminal_belt.served
+      if nobody_waits then
+        local handed = terminal_belt.handed[line]
+        nobody_waits = handed == nil or (tick - handed) > HANDED_WINDOW
+      end
+
       -- A front item that is gone is a front item that got away, which is the one answer
       -- that says plainly that this join is passing things, so nothing is taken for it.
-      local held_up = (stopped or (slowed and packed)) and not seeded
+      local held_up
+      if nobody_waits then
+        -- Nothing will ever take what reaches the end of this lane, so there is nothing to
+        -- work out: a stack that has arrived there is stuck by construction, and one that
+        -- has not is going to be. No history, no comparison against the last reading, and
+        -- no reading spent discovering that an item is still on its way.
+        --
+        -- That last is what this is for. Judging by movement cost a lone dead end half the
+        -- rate its belt could carry: taking the front stack gives the one behind a clear
+        -- run, it arrives exactly as the next reading comes round, and it is still moving
+        -- when that reading asks -- so nothing is taken, and a stack comes off every other
+        -- reading. Asked where it is rather than whether it moved, the same reading sheds.
+        --
+        -- Within an item length of the end rather than exactly at it. A straight belt rests
+        -- its front item at nought, but that is measured on one shape and not promised for
+        -- every one, and an item this close is there within a reading anyway. `stopped` is
+        -- kept beside it so that a shape which rests its items further back is still shed.
+        held_up = (front ~= nil and front.position <= ITEM_SPACING + NOT_MOVED) or stopped
+      else
+        held_up = stopped or (slowed and packed)
+      end
 
       --- what will be at the front once this reading has done whatever it does
       local next_front = front
+      -- A lane that could put its overflow nowhere at all, lately. Trying again costs a
+      -- search of everything within reach and comes back with the same answer until the
+      -- world around it changes, so it is left alone for a while first.
+      --
+      -- Per lane rather than per belt. The two lanes of a dead end aim a few tenths of a
+      -- tile apart and nearly always get the same answer, but where they do not -- one
+      -- against a wall and one facing open ground -- holding both back would cost the good
+      -- one fifty-nine readings out of sixty for its neighbour's trouble.
+      local nowhere = terminal_belt.nowhere and terminal_belt.nowhere[line]
+      if held_up and nowhere and (tick - nowhere) < NOWHERE_WAIT then
+        held_up = false
+      end
       if held_up then
-        busy = true
         -- Taken from behind the front, not from the front itself.
         --
         -- The item at the front is the one whatever is at the end of the line is about
@@ -786,11 +1352,7 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
         -- over and over -- which is what a player sees as a stack welded to the end of the
         -- belt. The map says whether anything is ahead; the readings say whether anything
         -- the map cannot see, an inserter or a drill, has taken from this lane lately.
-        local take_front = second == nil
-        if not take_front and terminal_belt.alone then
-          local handed = terminal_belt.handed[line]
-          take_front = handed == nil or (tick - handed) > HANDED_WINDOW
-        end
+        local take_front = second == nil or nobody_waits
         local index = take_front and 1 or 2
         next_front = take_front and second or front
         -- The whole stack comes off, not one item out of it. A belt with stacking
@@ -803,8 +1365,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
         itemstack = { name = item_name, count = taking.count,
           quality = taking.quality and taking.quality.name or nil }
         do
-          -- debug("overflow "..e.type.." "..line.." "..tl.get_item_count())
-          -- overflow!
           -- Where the item goes.
           --
           -- Position 0 on a transport line is the point an item reaches just
@@ -826,8 +1386,7 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
           -- the lane in hand instead walked the pile backwards with the hand, a tile at a
           -- time, which nothing wanted and which left the ground at the end of the line
           -- untouched.
-          local aimed = source == entity and tl or entity.get_transport_line(line)
-          local lane_front = aimed.get_line_item_position(0)
+          local lane_front = tl.get_line_item_position(0)
           local spill_pos
           if (entity.type=="underground-belt" and entity.belt_to_ground_type=="input") or
             ( entity.type=="linked-belt"      and entity.linked_belt_type   =="input")
@@ -843,213 +1402,188 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
             -- just past the end of the lane
             spill_pos = {lane_front.x + ahead[1]*0.55, lane_front.y + ahead[2]*0.55}
           end
-          -- if e.surface.find_entity("item-on-ground", spill_pos) then
-            -- 2.0 replaced the positional arguments with one table. allow_belts is
-            -- named rather than left to its default because it is the whole point:
-            -- an overflow landing on the belt beside it is the havoc this mod is
-            -- for, not an accident to be tidied away.
-            -- Taken off the belt first, and by where it sits rather than by what it
-            -- is: remove_item is given a name and a count and takes the first one it
-            -- finds, which is the front one, and the front one is the one being left
-            -- alone. Clearing the slot takes that slot and leaves the rest where they
-            -- are. Off first and placed after, because placing first and then failing
-            -- to take would hand out an item the belt never gave up, and a mod that
-            -- quietly mints items is worse than one that quietly eats them.
-            local taken = itemstack.count
-            taking.clear()
-            if taken > 0 then
-              itemstack.count = taken
-              local placed = false
-              --- where a spill that landed ended up, for telling whether the ground
-              --- near the belt is opening up again
-              local landed_at
+          -- The overflow goes down on the ground and nowhere else, and the belt it
+          -- came off keeps it until every spill of the tick has been and gone.
+          --
+          -- Both halves of that are the same lesson. spill_item_stack picks the
+          -- nearest free room and will not be told which room it may not use, and
+          -- measured in test/probe/spill.sh it prefers a belt beside the aimed spot
+          -- to ground further off and squashes an item onto a lane already full
+          -- rather than look past it. So the only way to keep an overflow off the
+          -- jam it came from is to spill where belts are not allowed at all, and
+          -- then hand it to a belt this mod has picked on purpose.
+          --
+          -- And with belts ruled out of the spill, the gap this reading is about to
+          -- make is still worth nothing to it -- but the gaps the rest of the tick's
+          -- readings make are not, so the taking waits for all of them. Two dead ends
+          -- within reach of one another would otherwise pass the same item back and
+          -- forth through each other's fresh gaps for ever, which is the fault that
+          -- has already been found twice on one belt.
+          --
+          -- use_start_position_on_failure is off for the same reason the rest of this
+          -- is: left at its default it puts the item down at the aimed spot whatever
+          -- is there -- on deepwater, in the fixture that measured it -- and the
+          -- aimed spot can be a belt's own tile. Off, an empty answer means nowhere
+          -- at all, plainly and for the first time, and the item stays on the belt.
+          local taken = itemstack.count
+          if taken > 0 then
+            local placed = false
+            --- everything a landing left on the ground, to be offered to belts after
+            --- every spill of the tick has been and gone
+            local landed
+            --- how much of a landing this reading is responsible for, where that is less
+            --- than the whole of what is lying there
+            local limit
+            --- how far this belt's overflow has got, or would have got if it were lying
+            --- about rather than gathered into heaps
+            local spread
 
-              -- Aimed over the side of a space platform? Then it goes over the side.
-              -- Spilling would not: it looks outward for somewhere it can put the
-              -- item and drops it back on the floor a few tiles in, which is not
-              -- what happens to anything else that goes over an edge. eject_item is
-              -- what the inserters themselves use, and the item drifts away and is
-              -- gone. Asked of the tile rather than by name, so anything that is a
-              -- hole in the world counts, whatever a mod calls it.
-              --
-              -- Only a platform can throw something clear, though. A hole anywhere
-              -- else is not somewhere to put an item, it is somewhere an item would
-              -- cease to exist, so this leaves it alone and lets spilling look for
-              -- ground further out instead. Nothing in the game puts that tile on a
-              -- planet, but a mod may, and the mod that eats your iron plates should
-              -- not be this one.
-              local aimed_at = entity.surface.get_tile(spill_pos[1], spill_pos[2])
-              if aimed_at.valid and aimed_at.collides_with("empty_space") then
-                local platform = entity.surface.platform
-                if platform then
-                  platform.eject_item(itemstack, spill_pos, {ahead[1], ahead[2]})
-                  placed = true
-                end
-              end
+            -- Aimed over the side of a space platform? Then it goes over the side.
+            -- Spilling would not: it looks outward for somewhere it can put the
+            -- item and drops it back on the floor a few tiles in, which is not
+            -- what happens to anything else that goes over an edge. eject_item is
+            -- what the inserters themselves use, and the item drifts away and is
+            -- gone. Asked of the tile rather than by name, so anything that is a
+            -- hole in the world counts, whatever a mod calls it.
+            --
+            -- Only a platform can throw something clear, though. A hole anywhere
+            -- else is not somewhere to put an item, it is somewhere an item would
+            -- cease to exist, so this leaves it alone and lets spilling look for
+            -- ground further out instead. Nothing in the game puts that tile on a
+            -- planet, but a mod may, and the mod that eats your iron plates should
+            -- not be this one.
+            local aimed_at = entity.surface.get_tile(spill_pos[1], spill_pos[2])
 
-              -- Adding to the pile this belt made last time, rather than starting a
-              -- new one, is what keeps the ground from filling up with single items.
-              -- No searching: each terminal belt remembers the one pile it made, per
-              -- line, and tops it up until it will hold no more. When it is gone, or
-              -- full, or holding something else, the next spill starts a new one.
-              -- That is a validity check and two comparisons, not a hunt for the
-              -- nearest pile that still has room.
-              terminal_belt.piles = terminal_belt.piles or {}
-              local pile = not placed and spill_stacks and terminal_belt.piles[line]
-              if pile and pile.valid then
-                local heap = pile.stack
-                if heap.valid_for_read and heap.name == itemstack.name
-                    and heap.quality.name == (itemstack.quality or "normal")
-                    and heap.count + itemstack.count <= heap.prototype.stack_size then
-                  heap.count = heap.count + itemstack.count
-                  landed_at = pile.position
-                  placed = true
-                end
-              end
+            -- Aimed straight into water? Then it falls in and is gone.
+            --
+            -- Spilling would not do that. It looks outward for somewhere it can put the
+            -- item down and finds the bank a few tiles off, so a belt running into a lake
+            -- makes a heap on the shore rather than dropping anything in -- which is not
+            -- what happens to anything else dropped in water, and not what a player who
+            -- pointed a belt at a lake would expect to see.
+            --
+            -- Only the tile it is aimed at. A lake further out is somewhere the spill may
+            -- reach past, and does; this is the belt whose very next tile is water. The
+            -- one deliberate way this mod destroys an item, and it wants to stay that way,
+            -- which is why it is asked of the aimed tile and of nothing else.
+            --
+            -- And not a hole in the world, which answers to water_tile as well. A hole is
+            -- either the edge of a space platform, where what goes over it is thrown clear
+            -- and drifts away, or something only another mod can arrange, where the item
+            -- is kept. Neither is a lake, and asking about water alone quietly took both
+            -- of those over until two tests said so.
+            if aimed_at.valid and aimed_at.collides_with("water_tile")
+                and not aimed_at.collides_with("empty_space") then
+              placed = true
+            end
 
-              -- Spilling makes an entity when the item lands on the ground and
-              -- nothing when it lands on a belt, so an empty answer does not mean it
-              -- went nowhere. What it can also mean is that the only room anywhere
-              -- near was on this very belt, which is not somewhere to put it: the
-              -- belt is exactly as stuck as it was, and counting that as a success
-              -- is how a belt on a crowded space platform went round this loop for
-              -- ever without ever losing an item.
-              local returned = false
-              local before_anywhere = items_on_either(entity, line, source, source_line)
-              -- What the other lanes of this belt were carrying before the spill, so that
-              -- one of them catching the item can be told from the ground taking it. Only
-              -- this belt's own lanes: the belts further back are not watched, so nothing
-              -- would ever read what landed on them.
-              local siblings
-              for _, other in ipairs(terminal_belt.lines) do
-                if other ~= line then
-                  siblings = siblings or {}
-                  siblings[other] = entity.get_transport_line(other).get_item_count()
-                end
-              end
-              if not placed then
-                local before = before_anywhere
-                local made = entity.surface.spill_item_stack{
-                  position = spill_pos,
-                  stack = itemstack,
-                  enable_looted = false,
-                  -- An overflow landing on the belt beside it is the havoc this mod is
-                  -- for, not an accident to be tidied away, and that holds however the
-                  -- items are being dropped. This was briefly switched off while items
-                  -- were dropped one at a time, to buy back the rate such a belt loses,
-                  -- and buying it at that price was wrong: a mod that will not put an
-                  -- overflow on a passing belt is not doing the thing it is for.
-                  allow_belts = true,
-                  drop_full_stack = spill_stacks,
-                  max_radius = spill_reach,
-                }
-                if made[1] then
-                  -- Only worth remembering while piles are being gathered; with the
-                  -- setting off there is nothing to top up, and a pile remembered would
-                  -- only be one more thing to check the validity of.
-                  if spill_stacks then terminal_belt.piles[line] = made[1] end
-                  landed_at = made[1].position
-                end
-                returned = items_on_either(entity, line, source, source_line) > before
-                if siblings then
-                  for other, had in pairs(siblings) do
-                    local holds = entity.get_transport_line(other).get_item_count()
-                    if holds > had then
-                      terminal_belt.seeded = terminal_belt.seeded or {}
-                      terminal_belt.seeded[other] = holds
-                      terminal_belt.seeded_name = terminal_belt.seeded_name or {}
-                      terminal_belt.seeded_name[other] = item_name
-                    end
-                  end
-                end
-                -- An empty answer is taken to mean a belt is carrying it away.
-                --
-                -- Spilling makes an entity for what lands on the ground and nothing at
-                -- all for what lands on a belt, so an empty answer means either that a
-                -- belt has taken the item or that nowhere would have it. The two want
-                -- opposite treatment, and there is nothing to ask: guessing "nowhere"
-                -- and putting the item back, when a belt in fact has it, makes an item
-                -- that never existed, which is worse than losing one.
-                --
-                -- Which is likelier can be said, though. Spilling takes the nearest
-                -- free slot and keeps looking outward, and the ground takes a great
-                -- deal: nine hundred spills into open ground never once failed and
-                -- reached only seven tiles, and that was one item at a time, without
-                -- this mod's own habit of topping a heap up to a full stack before
-                -- starting another, which is fifty to two hundred items to a heap.
-                -- Buildings do not stop it either -- a chest on every tile of a
-                -- thirteen by thirteen yard and every spill still landed. "Nowhere at
-                -- all" wants the reach setting turned down by hand and then water or a
-                -- hole in every direction within it, which is a corner of the game
-                -- rather than a factory anybody has.
-                --
-                -- A second return value naming what went onto belts is asked for at
-                -- https://forums.factorio.com/viewtopic.php?t=136097. When that lands
-                -- this becomes `local made, on_belts = ...`, the guess goes away, and
-                -- so do the tests switched off in nowhere.lua and platforms.lua.
-                --
-                -- Only when the item came back to this very belt is the answer known,
-                -- and then it is not placed: that is what moves the taking further up
-                -- the line for a belt buried in its own overflow.
-                placed = #made > 0 or not returned
-              end
-
-              -- A platform whose floor will take no more used to look for the nearest
-              -- edge and throw the item over it, and a belt anywhere else used to put
-              -- the item back where it came from. Both hung on knowing that nothing had
-              -- taken it, which the guess above no longer claims to know, and both did
-              -- the wrong thing when a belt had: one threw a second copy into space and
-              -- the other put a second copy on the belt. A platform is where that was
-              -- likeliest, its floor being small, finite and mostly belt. They come back
-              -- with the return value asked for above, and the search for the nearest
-              -- edge is in the history beside them.
-
-              -- Whether to keep taking from here, or from further back.
-              --
-              -- An item put down on the belt this is aimed past is no use: that belt
-              -- is the jam. Taking from the belt behind instead keeps the pile
-              -- growing from the same spot while the line behind it drains, and the
-              -- hand moves back again each time the same thing happens.
-              --
-              -- Coming back is the other half of it. Every spill that lands is
-              -- measured from where it was aimed, and the pile only ever grows
-              -- outward, so a landing nearer than the last one means ground has
-              -- opened up close to the belt again -- something was picked up, or
-              -- built over, or the pile was mined. Then the hand goes back to the end
-              -- of the line where it belongs.
-              terminal_belt.reaches = terminal_belt.reaches or {}
-              if returned and not placed then
-                -- Only onto a belt with something on it. What sends the hand back is the
-                -- spill coming straight back here, which says the ground is full; it says
-                -- nothing about the line behind, and belt_behind picks its answer by how
-                -- the belts are laid out rather than by what is riding on them. Stepping
-                -- onto an empty belt gains nothing -- there is nothing there to take --
-                -- and it puts the hand somewhere it can only be recovered from, since the
-                -- way home wants a spill and a hand over an empty belt spills nothing.
-                local back = belt_behind(source)
-                if back then
-                  local back_line = math.min(line, LANES[back.type] or 2)
-                  if back.get_transport_line(back_line).get_item_count() == 0 then
-                    back = nil
-                  end
-                end
-                terminal_belt.sources[line] = back or source
-              elseif landed_at then
-                local reach = apart(landed_at, spill_pos)
-                local before_reach = terminal_belt.reaches[line]
-                if before_reach and reach < before_reach - NOT_MOVED then
-                  terminal_belt.sources[line] = nil
-                  terminal_belt.reaches[line] = nil
-                  -- and whatever this belt's overflow had buried is uncovered with it: the
-                  -- heap lying across the lane alongside is the same heap that has just
-                  -- shrunk back
-                  terminal_belt.seeded = nil
-                  terminal_belt.seeded_name = nil
-                else
-                  terminal_belt.reaches[line] = reach
-                end
+            if not placed and aimed_at.valid and aimed_at.collides_with("empty_space") then
+              local platform = entity.surface.platform
+              if platform then
+                platform.eject_item(itemstack, spill_pos, {ahead[1], ahead[2]})
+                placed = true
               end
             end
+
+            -- Adding to the pile this belt made last time, rather than starting a
+            -- new one, is what keeps the ground from filling up with single items.
+            -- No searching: each terminal belt remembers the one pile it made, per
+            -- line, and tops it up until it will hold no more. When it is gone, or
+            -- full, or holding something else, the next spill starts a new one.
+            -- That is a validity check and two comparisons, not a hunt for the
+            -- nearest pile that still has room.
+            terminal_belt.piles = terminal_belt.piles or {}
+            local pile = not placed and spill_stacks and terminal_belt.piles[line]
+            if pile and pile.valid then
+              local heap = pile.stack
+              if heap.valid_for_read and heap.name == itemstack.name
+                  and heap.quality.name == (itemstack.quality or "normal")
+                  and heap.count + itemstack.count <= heap.prototype.stack_size then
+                heap.count = heap.count + itemstack.count
+                -- Offered to a belt like any other landing, and capped at what this
+                -- reading put there: what fell is this stack, not the fifty that were
+                -- already lying in the heap. Without this a dead end gathering into piles
+                -- reached a belt only on the reading that started a new heap, which is
+                -- once every full stack.
+                landed, limit = { pile }, itemstack.count
+                -- How far this would have spread if it were lying about rather than
+                -- stacked up. A heap is one thing on one spot however much is in it, so the
+                -- ground it stands for has to be worked out rather than looked at: nine
+                -- items to a tile, spread over a disc.
+                spread = math.sqrt(heap.count / (PER_TILE * math.pi))
+                placed = true
+              end
+            end
+
+            if not placed then
+              local made = entity.surface.spill_item_stack{
+                position = spill_pos,
+                stack = itemstack,
+                enable_looted = false,
+                -- Never onto a belt. Which belt, if any, gets this is settled after
+                -- every spill of the tick, by a mod that knows which belts are the
+                -- jam and which are passing by; spilling knows neither and cannot
+                -- be told.
+                allow_belts = false,
+                use_start_position_on_failure = false,
+                drop_full_stack = spill_stacks,
+                max_radius = spill_reach or SPILL_CEILING,
+              }
+              if made[1] then
+                -- Only worth remembering while piles are being gathered; with the
+                -- setting off there is nothing to top up, and a pile remembered would
+                -- only be one more thing to check the validity of.
+                if spill_stacks then terminal_belt.piles[line] = made[1] end
+                -- All of them. A stack dropped an item at a time is several things on the
+                -- ground rather than one, and every one of them is beside whatever the
+                -- first one is beside.
+                landed = made
+                -- Only a heap stands for ground it is not covering. Items lying about
+                -- cover the ground they are on and no more, and they reach a belt further
+                -- off by the pile growing until something lands against it, which is what
+                -- ought to happen and what a test holds the mod to.
+                if spill_stacks then
+                  local heap = made[1].stack
+                  if heap.valid_for_read then
+                    spread = math.sqrt(heap.count / (PER_TILE * math.pi))
+                  end
+                end
+                placed = true
+              end
+            end
+
+            -- Nothing on this floor will take it, and a platform's floor is all the
+            -- floor there is: looking further out finds more of the same and then the
+            -- edge. Over the side is where the rest of this platform's overflow goes, so
+            -- this can go the same way rather than staying on a belt that is stuck.
+            --
+            -- This used to be here, and was taken out because an empty answer from the
+            -- spill might have meant a belt had the item, and throwing it over the side as
+            -- well threw a second copy into space. There is no such doubt left: belts are
+            -- ruled out of the spill and the fallback position is switched off, so an empty
+            -- answer is nowhere at all and nothing else.
+            -- Whether the ground would have it is settled; whether a belt or the void
+            -- gets it is not, and is not settled here. Both of those want every spill of
+            -- the tick to have happened first -- a belt so that the offer is made out of
+            -- what actually landed, and the void so that a passing belt gets first refusal
+            -- on something about to be thrown into space.
+            --
+            -- Read on its own beat from here. A belt that turns out to have had nowhere at
+            -- all to put anything says so in the settling, and is left alone for a while.
+            busy = true
+            owed_n = owed_n + 1
+            owed[owed_n] = {
+              line = tl, index = index, stack = itemstack, count = taken,
+              belt = entity, record = terminal_belt, lane = line,
+              landed = landed, limit = limit, aimed = spill_pos, ahead = ahead, tick = tick,
+              spread = spread and math.min(spread, SPREAD_CAP) or nil,
+              settled = placed,
+              -- what the front of this lane looked like before any of this, so that a
+              -- reading which turns out to have shed nothing can put its bookkeeping back
+              -- rather than spend the next reading finding out
+              was_front = front,
+            }
+          end
 
         end
       end
@@ -1084,7 +1618,8 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
           if soonest == nil or ticks < soonest then soonest = ticks end
         end
         if soonest and soonest > 1 then
-          terminal_belt.defer = tick + math.min(QUIET_CAP, math.floor(soonest))
+          local cap = terminal_belt.served and SERVED_CAP or QUIET_CAP
+          terminal_belt.defer = tick + math.min(cap, math.floor(soonest))
         else
           terminal_belt.defer = nil
         end
@@ -1187,6 +1722,11 @@ local function onTick(event)
   end
   storage.sweep_index = index
 
+  -- Last, and after both lists. Everything above may have put an overflow down; nothing
+  -- above has taken anything off a belt, so no reading has left a hole for another
+  -- reading's spill to fall into. The holes are made here, when nothing is looking.
+  settle_overflows(tick)
+
   rescan_slice()
 end
 
@@ -1214,12 +1754,14 @@ local function check_and_update_entity(args)
         record.entity = entity
         record.lines = t
         record.alone = alone or nil
+        record.served = anything_unloads(entity) or nil
         if not record.indicator then record.indicator = create_indicator(entity) end
       else
         storage.terminal_belts[unit_number] = {
           entity = entity,
           lines = t,
           alone = alone or nil,
+          served = anything_unloads(entity) or nil,
           indicator = create_indicator(entity),
         }
         -- Onto the short list at once. The rolling look only reaches it when the list is
@@ -1544,6 +2086,7 @@ local function refreshData()
   -- since the engine keeps those and will not be told otherwise, but registering a belt a
   -- second time is harmless and hands back the number it gave the first time.
   storage.belt_positions=nil
+  storage.belt_index=nil
   storage.sweep_list=nil
   storage.sweep_index=nil
   -- and the background reading starts again, since what it was walking has just been
@@ -1556,19 +2099,24 @@ local function refreshData()
 end
 
 local function updateIndicators()
-  if storage.terminal_belts then
-    if settings.global['belt_overflow_draw_indicators'].value then
-      -- add marks to existing storage.terminal_belts without them
-      for _,belt in pairs(storage.terminal_belts) do
-        if belt.indicator == nil or rendering.get_object_by_id(belt.indicator) == nil then
-          belt.indicator = create_indicator(belt.entity)
-        end
-      end
+  marked_by = nil
+  if storage.terminal_belts == nil then return end
+  local who = who_marks()
+  if #who == 0 then
+    -- Every mark, not merely every remembered one, so that the last player switching it off
+    -- is a way back to none of them however the mod got into the state it is in.
+    for _,object in pairs(all_indicators()) do object.destroy() end
+    for _,belt in pairs(storage.terminal_belts) do belt.indicator = nil end
+    return
+  end
+  for _,belt in pairs(storage.terminal_belts) do
+    local drawn = belt.indicator and rendering.get_object_by_id(belt.indicator)
+    if drawn == nil then
+      belt.indicator = create_indicator(belt.entity, who)
     else
-      -- Every mark, not merely every remembered one, so that switching the setting off is
-      -- a way back to none of them however the mod got into the state it is in.
-      for _,object in pairs(all_indicators()) do object.destroy() end
-      for _,belt in pairs(storage.terminal_belts) do belt.indicator = nil end
+      -- Already there, and only the list of who sees it has changed. Rewriting that is far
+      -- cheaper than taking every mark down and drawing it again.
+      drawn.players = who
     end
   end
 end
@@ -1647,6 +2195,14 @@ script.on_init(onInit)
 script.on_configuration_changed(onConfigurationChanged)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, onRuntimeModSettingChanged)
+
+-- A player arriving brings their own answer with them, and one leaving takes it away. The
+-- marks are per player now, so the list of who sees them changes with the roster and not
+-- only when somebody touches the setting.
+script.on_event(defines.events.on_player_created, updateIndicators)
+script.on_event(defines.events.on_player_joined_game, updateIndicators)
+script.on_event(defines.events.on_player_left_game, updateIndicators)
+script.on_event(defines.events.on_player_removed, updateIndicators)
 
 -- Nothing is listened to here for a belt appearing, because there is nothing left worth
 -- listening to. The created_effect on the belt and loader prototypes raises
@@ -1833,6 +2389,7 @@ local function onObjectDestroyed(event)
     local packed = here[unit_number]
     if packed ~= nil then
       here[unit_number] = nil
+      unindex_belt(surface_index, packed)
       cleartermbelt(unit_number)
       -- The same look the remote interface offers for exactly this case: the tile it stood
       -- on and the belts beside it, which are the ones whose answer its going away changes.

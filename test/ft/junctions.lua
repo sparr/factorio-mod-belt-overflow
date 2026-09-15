@@ -27,13 +27,16 @@ describe("a belt side loading into an underground entrance", function()
     world.refresh()
     world.feed({ side })
     after_ticks(world.FEED + world.SETTLE, function()
-      -- compared rather than required to be nothing: once the ground by the exit fills
-      -- up, spilling pushes further out, and some of it ends up near the entrance
-      local at_exit = world.loose_near(4, 0, 1.6)
-      local at_entrance = world.loose_near(0, -1, 1.2)
-      assert.is_true(at_exit > 0, "the exit did not overflow")
-      assert.is_true(at_exit > at_entrance,
-        ("%d items by the exit against %d by the way in"):format(at_exit, at_entrance))
+      -- The exit is where the pair itself has nowhere left to go, so it has to overflow
+      -- there. The side belt overflows too, at the way in, and that is not the pair
+      -- spilling in the wrong place: a belt that cannot squeeze in beside what is already
+      -- riding past is stuck in its own right, which is the whole of what this mod is
+      -- about. It used to look as though only the exit spilled, because an overflow at the
+      -- way in was squashed onto the entrance -- past what the lane had room for -- and
+      -- rode away to the exit. Nothing is put on a belt with no room for it any more.
+      assert.is_true(world.loose_near(4, 0, 1.6) > 0, "the exit did not overflow")
+      assert.is_true(world.loose_near(0, -1, 1.2) > 0,
+        "the belt side loading a jammed pair held everything it could not get on")
     end)
   end)
 end)

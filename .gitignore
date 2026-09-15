@@ -4,3 +4,6 @@
 # slash did not match, and which duly got committed once.
 node_modules
 test/integration/env/
+
+# A git worktree the agent tooling makes, holding a whole second checkout of this repo.
+.claude/

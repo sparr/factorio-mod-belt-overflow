@@ -26,6 +26,13 @@
 --- off the end of a line, so a full end with nothing spilled beside it is a miss rather
 --- than something else's doing. Mining drills keep feeding the belts throughout, which is
 --- what keeps the lines under pressure.
+---
+--- Except that the mod has three ways of getting rid of an overflow that leave nothing on
+--- any ground: over the side of a space platform, into the water a belt is pointed at, and
+--- into the water an overflow came to rest against. Each is the mod working, and each looks
+--- from the outside exactly like a belt that did nothing, so each is asked about
+--- separately -- see overflowing. On a Space Age save that is the difference between a
+--- number worth reading and a number that counts every belt on a lake shore.
 
 --- Ticks to let the factory reach a steady state after each change, and to back the lines
 --- up. Nothing is judged over this stretch; the ground is swept clean at the end of it.
@@ -235,10 +242,14 @@ local function remember_heads(entity, into)
 end
 
 ---Whether any line that had something on it has changed since.
+---@return boolean moved
+---@return boolean judged whether there was anything to judge it against
 local function anything_moved(entity, before)
+  local judged = false
   for line = 1, LINES[entity.type] or 2 do
     local was = before[entity.unit_number * 8 + line]
     if was then
+      judged = true
       local ok, tl = pcall(entity.get_transport_line, line)
       if ok and tl then
         local detailed = tl.get_detailed_contents()
@@ -246,12 +257,12 @@ local function anything_moved(entity, before)
             or math.abs(detailed[1].position - was.front) > 0.001
             or #detailed ~= was.count
             or (detailed[2] and detailed[2].unique_id or 0) ~= was.behind then
-          return true
+          return true, true
         end
       end
     end
   end
-  return false
+  return false, judged
 end
 
 ---The spot the mod would put an overflowing item, worked out the way the mod works it out:
@@ -312,6 +323,52 @@ end
 ---round began, so whatever is there was spilled since, however early in the round that
 ---was. Asked per lane rather than in a circle round the belt, which would pick up a
 ---neighbour's overflow.
+---How near an edge counts as being against it. The same number the mod uses, and it has to
+---stay the same number: this is asking whether the mod's own rule would have fired.
+local AT_THE_BRINK = 0.24
+
+---How near an edge counts as touching it, for a belt. The mod's own number.
+local NEAR_EDGE = 0.34
+
+---The tiles a thing lying at `at` is touching: its own, and any it is within `margin` of.
+---@param at MapPosition
+---@param margin number
+---@return integer[][]
+local function touching_tiles(at, margin)
+  local tx, ty = math.floor(at.x), math.floor(at.y)
+  local ox, oy = at.x - tx, at.y - ty
+  local tiles = { { tx, ty } }
+  local sx = ox < margin and -1 or (ox > 1 - margin and 1 or 0)
+  local sy = oy < margin and -1 or (oy > 1 - margin and 1 or 0)
+  if sx ~= 0 then tiles[#tiles + 1] = { tx + sx, ty } end
+  if sy ~= 0 then tiles[#tiles + 1] = { tx, ty + sy } end
+  if sx ~= 0 and sy ~= 0 then tiles[#tiles + 1] = { tx + sx, ty + sy } end
+  return tiles
+end
+
+---Is there a belt where this landed, or in a tile it is touching?
+---
+---The mod does not spill onto belts. It spills onto the ground, and then, at the end of
+---the tick, offers each thing that landed to a belt beside it -- which picks the item up
+---and carries it off, leaving nothing on any ground for this to find. A belt doing that is
+---a belt overflowing, but it is indistinguishable from the outside from one that did
+---nothing, so it goes down as an excuse rather than as evidence: the audit cannot see that
+---it happened, only that it would have.
+---@param surface LuaSurface
+---@param at MapPosition
+---@return boolean
+local function belt_touching(surface, at)
+  for _, tile in pairs(touching_tiles(at, NEAR_EDGE)) do
+    if surface.find_entities_filtered{
+        area = { { tile[1], tile[2] }, { tile[1] + 1, tile[2] + 1 } }, limit = 1,
+        type = { "transport-belt", "underground-belt", "splitter", "linked-belt",
+                 "loader", "loader-1x1" } }[1] then
+      return true
+    end
+  end
+  return false
+end
+
 ---Could anything be put down where this belt would spill it? A belt at the spot takes the
 ---item and carries it off, leaving nothing on the ground to find; and at the edge of a
 ---space platform, or in a factory where every tile within reach is taken up, nothing will
@@ -333,28 +390,72 @@ local function nothing_would_take_it(entity, surface, counts)
           type = { "transport-belt", "underground-belt", "splitter", "linked-belt" } }[1] then
         return "a belt at the spot carries it away"
       end
+      -- Asked the way the mod asks it: onto the ground only, no falling back to the belt
+      -- it came off, and no further than the mod will look. A trial with allow_belts on
+      -- answers a question the mod no longer asks.
       local made = surface.spill_item_stack{
         position = spot, stack = { name = "iron-plate", count = 1 },
-        enable_looted = false, allow_belts = true }
+        enable_looted = false, allow_belts = false,
+        use_start_position_on_failure = false, max_radius = 32 }
       local landed = made[1] and made[1].position
       for _, thing in pairs(made) do thing.destroy() end
+      if landed and belt_touching(surface, landed) then
+        return "a belt beside where it lands carries it away"
+      end
       if landed then return nil, landed end
     end
   end
   return "nothing there will take it"
 end
 
----Is anything lying where this belt would spill it, or did it go over the side?
+---Would an item lying here be swallowed?
 ---
----On a space platform an overflow aimed at empty space is thrown clear and drifts away on
----purpose, so there is nothing on any ground to find and looking for some says the belt did
----nothing. What the platform keeps instead is a list of what has gone overboard, and each
----entry winds back to the spot it was thrown from.
+---The mod destroys an overflow that comes to rest against water, and the tile it asks is
+---the one the engine asks: whether the tile collides with the item layer. Nothing can be
+---put down on such a tile, so an item beside one slides in. Oil oceans, wetlands and
+---shallow water wear the water layer without wearing this one and hold an item perfectly
+---well -- see test/probe/water-transcript-2.1.17.txt -- so asking about water here would
+---call a working belt destroyed.
+---
+---Holes are left out. What goes over the side of a platform is counted already, by the
+---list the platform keeps, and a hole anywhere else is something the mod declines to use.
+---@param surface LuaSurface
+---@param at MapPosition
+---@return boolean
+local function swallowed_at(surface, at)
+  for _, tile in pairs(touching_tiles(at, AT_THE_BRINK)) do
+    local ground = surface.get_tile(tile[1], tile[2])
+    if ground.valid and ground.collides_with("item")
+        and not ground.collides_with("empty_space") then
+      return true
+    end
+  end
+  return false
+end
+
+---Is anything lying where this belt would spill it, or did the mod get rid of it on
+---purpose?
+---
+---Three ways a belt can have overflowed and left nothing on the ground to find, and all
+---three are the mod working rather than the mod missing:
+---
+---  * on a space platform an overflow aimed at empty space is thrown clear and drifts
+---    away. What the platform keeps instead is a list of what has gone overboard, and each
+---    entry winds back to the spot it was thrown from.
+---  * a belt aimed straight into water drops what comes off it in.
+---  * an overflow that lands against water slides in.
+---
+---The last two are asked by replaying them: the spot the mod aims at is asked directly,
+---and where a trial spill actually comes to rest is asked the way the mod asks it. Without
+---this the audit counts a belt pointed at a lake as a belt that did nothing, which on a
+---Space Age save is a belt on Nauvis, Vulcanus or Aquilo, and there is no telling those
+---from real misses in the report.
 ---@param entity LuaEntity
 ---@param surface LuaSurface
 ---@param counts table
 ---@param origins MapPosition[]? where things went over the side on this surface
 ---@return boolean
+---@return string? how nil when it landed on the ground the ordinary way
 local function overflowing(entity, surface, counts, origins)
   for line, count in pairs(counts) do
     if count > 0 then
@@ -363,7 +464,17 @@ local function overflowing(entity, surface, counts, origins)
           type = "item-entity", position = spot, radius = EVIDENCE_REACH } > 0 then
         return true
       end
-      if thrown_from(origins, spot) then return true end
+      if thrown_from(origins, spot) then return true, "over the side" end
+      if swallowed_at(surface, spot) then return true, "into the water" end
+      -- Where a spill aimed at this spot actually comes to rest. The tile it is aimed at
+      -- may be dry and the bank it is pushed onto may not be.
+      local made = surface.spill_item_stack{
+        position = spot, stack = { name = "iron-plate", count = 1 },
+        enable_looted = false, allow_belts = false,
+        use_start_position_on_failure = false, max_radius = 32 }
+      local landed = made[1] and made[1].position
+      for _, thing in pairs(made) do thing.destroy() end
+      if landed and swallowed_at(surface, landed) then return true, "into the water" end
     end
   end
   return false
@@ -396,13 +507,15 @@ local function sweep()
 end
 
 ---Note where the front item on every full lane is sitting.
+---@param into string which set of notes to write, "heads" at the start of the window or
+---"late" at its halfway mark
 ---@return integer
-local function note_heads()
-  storage.heads = {}
+local function note_heads(into)
+  storage[into] = {}
   local noted = 0
   each_belt(function(entity)
     if full_lanes(entity) then
-      remember_heads(entity, storage.heads)
+      remember_heads(entity, storage[into])
       noted = noted + 1
     end
   end)
@@ -424,10 +537,26 @@ local function audit(round_name)
     if not full then return end
     ends_full = ends_full + 1
 
-    local moved = anything_moved(entity, before)
-    local spilling = overflowing(entity, surface, counts, overboard[surface.name])
+    local moved, judged = anything_moved(entity, before)
+    if not judged then
+      -- Nothing to judge it on from the start of the window; try the halfway notes.
+      moved, judged = anything_moved(entity, storage.late or {})
+    end
+    local spilling, how = overflowing(entity, surface, counts, overboard[surface.name])
     local excuse, landed
-    if not spilling then
+    -- A lane with nothing on it at either of the two notes has no reading to be judged
+    -- against, and reads as one that has not moved since -- when what it has done is fill
+    -- up in the meantime. Measured on a Vulcanus belt that stood empty for 118 of the 120
+    -- ticks and took four items in the last ten: full and still at the reckoning, and
+    -- nothing the mod could have shed because there had been nothing there to shed. It is
+    -- shed promptly in the next round, once it has been full for a whole one.
+    --
+    -- This is the one place the audit excuses a belt without looking at what is around it,
+    -- so it is kept as narrow as the harness allows: a lane still has to have been empty at
+    -- the halfway mark as well to reach it, which puts the most a belt can hide behind it
+    -- at half a window.
+    local unjudged = not judged
+    if not spilling and not unjudged then
       excuse, landed = nothing_would_take_it(entity, surface, counts)
       -- spilling looks outward from the spot it is aimed at, so over water or over
       -- anything taken up the item ends up some tiles away: look where one actually goes
@@ -436,11 +565,14 @@ local function audit(round_name)
         spilling = true
       end
     end
-    local name = ("%-18s %-6s %s"):format(kind, moved and "moving" or "still",
-      spilling and "overflowing" or (excuse and ("nothing to spill onto: " .. excuse))
+    local name = ("%-18s %-6s %s"):format(kind,
+      moved and "moving" or (unjudged and "new" or "still"),
+      spilling and ("overflowing" .. (how and (" " .. how) or ""))
+        or (unjudged and "only just filled")
+        or (excuse and ("nothing to spill onto: " .. excuse))
         or "NOTHING SPILLED")
     buckets[name] = (buckets[name] or 0) + 1
-    if not spilling and not moved and not excuse then
+    if not spilling and not moved and not excuse and not unjudged then
       missed = missed + 1
       local shown = {}
       for line, count in pairs(counts) do
@@ -490,8 +622,9 @@ local function audit(round_name)
     counted[#counted + 1] = ("%s %d"):format(kind, totals[kind])
   end
   say("belt-like entities: " .. table.concat(counted, ", "))
-  say(("items spilled since the sweep %d ticks ago: %d")
-    :format(game.tick - (storage.swept_at or game.tick), count_ground()))
+  say(("items spilled since the sweep %d ticks ago (t=%d..%d): %d")
+    :format(game.tick - (storage.swept_at or game.tick),
+      storage.swept_at or game.tick, game.tick, count_ground()))
   say(("items thrown over the side of a platform in the same stretch: %d"):format(thrown))
   say(("ends of transport lines: %d, of them full: %d"):format(ends, ends_full))
   local names = {}
@@ -651,7 +784,13 @@ script.on_event(defines.events.on_tick, function(event)
         .. "watching for %d ticks"):format(sweep(), WINDOW))
       clear_ejected()
       storage.swept_at = event.tick
-      say(("noted the front item on %d full lanes"):format(note_heads()))
+      say(("noted the front item on %d full lanes"):format(note_heads("heads")))
+    elseif age == starts + SETTLE + math.floor(WINDOW / 2) then
+      -- Again halfway, so that a lane which was empty when the window opened and has been
+      -- full since is still judged on the half of the window it spent full. Without this a
+      -- belt that filled at any point in the window was excused entirely, which is a wide
+      -- enough hole to hide a real miss in.
+      note_heads("late")
     elseif age == starts + SETTLE + WINDOW then
       local missed = audit(round.name)
       -- Written by run.sh when it is bisecting. The first round of a good build finds

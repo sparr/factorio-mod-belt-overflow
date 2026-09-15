@@ -98,6 +98,39 @@ A clean audit is not a proof. The window it judges over is 120 ticks and the bou
 and a run that finds nothing is a run where none happened to. What it does say is that the
 population which used to turn up every time no longer does.
 
+### When it started finding things again, and why it was wrong
+
+Later work put the count back up to four, deterministically: the same four belts in the same
+rounds on every run. None of them was a fault in the mod. The mod was traced belt by belt
+through the reading and through the disposal, and what the trace showed was the audit falling
+behind three separate changes:
+
+* **the water rule** asked whether a tile wore the water collision layer. Gleba's wetlands
+  wear it. The mod was destroying overflow that the wetland would have held, which is the mod
+  in the wrong, and the tile to ask about turned out to be the item layer instead -- see
+  `test/probe/README.md`. One residual, and the only one of the four that was a real fault.
+* **overflow reaching a belt by landing beside it.** The mod spills onto the ground and then
+  offers each landing to a belt touching it, which picks the item up and carries it off. The
+  audit looked for something lying on the ground near the spill spot, found nothing, and
+  called it a miss. Three residuals across the rounds; all three were shedding an item every
+  eight ticks throughout the window it judged.
+* **a lane that filled during the window.** The audit noted where each full lane's front item
+  was at the sweep and compared at the reckoning; a lane empty at the sweep had nothing to be
+  compared against and so read as one that had not moved. One residual: a Vulcanus belt that
+  stood empty for 118 of the 120 ticks and took four items in the last ten. It shed them in
+  the next round, once it had been full for a whole one.
+
+The audit now asks about the item layer, replays where a landing would go and asks whether a
+belt is there, and notes the heads again halfway through the window so a lane that filled
+partway is still judged on the half it spent full. With all three in, three rounds of 512
+full line ends report nothing that neither moved nor shed.
+
+The lesson is worth keeping separately from the fixes: two of the three were the audit
+reporting the mod for working, and the mod would have looked broken for as long as nobody
+checked which. A residue that is deterministic is worth tracing rather than bisecting --
+one instrumented run named all four causes exactly, where reverting features one at a time
+would have taken four runs to get a correlation.
+
 The platform one is the plainest. Its lane had been empty long enough for the backoff to
 reach the cap, so it was on a 60 tick beat with its last reading 44 ticks behind it. An item
 arrived and reached the end of the lane about ten ticks later, where it stood. The next

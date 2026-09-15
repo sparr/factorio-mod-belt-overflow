@@ -315,13 +315,23 @@ local BAYS = {
     end,
   },
   {
-    "A belt into water, and one a tile short of it",
-    "what comes off the top belt goes in the lake; the lower one has a tile to land on",
+    "Three belts: deepwater, land, shallow",
+    "the top goes in the lake, the middle has a tile to land on, the bottom lands on "
+      .. "shallow water, which holds it",
     function(x, y)
       local water = {}
       for dx = 1, 15 do
         for dy = 1, 12 do
           water[#water + 1] = { name = "deepwater", position = { x + dx, y + dy } }
+        end
+        -- Shallow water for the third strip. It wears the same water collision layer as
+        -- the lake above it and behaves in the opposite way, which is the whole point of
+        -- standing them one above the other: what decides whether an item is swallowed is
+        -- the item layer, which deepwater wears and this does not. Base leaves it off with
+        -- the comment "allow egg items in water", and all 28 water tiles were measured both
+        -- ways in test/probe/water-transcript-2.1.17.txt.
+        for dy = 13, 16 do
+          water[#water + 1] = { name = "water-shallow", position = { x + dx, y + dy } }
         end
       end
       surface().set_tiles(water)
@@ -342,11 +352,18 @@ local BAYS = {
           land[#land + 1] = { name = "refined-concrete", position = { x + dx, y + dy } }
         end
       end
+      -- One row for the third belt, stopping where the second one does. Past it is shallow
+      -- water rather than bank, so the overflow is aimed at water and lands on it anyway.
+      for dx = 4, 7 do
+        land[#land + 1] = { name = "refined-concrete", position = { x + dx, y + 14 } }
+      end
       surface().set_tiles(land)
       source(x + 5, y + 3, E)
       place("transport-belt", x + 7, y + 3, E)
       source(x + 5, y + 9, E)
       place("transport-belt", x + 7, y + 9, E)
+      source(x + 5, y + 14, E)
+      place("transport-belt", x + 7, y + 14, E)
     end,
   },
   {

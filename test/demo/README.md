@@ -63,11 +63,16 @@ reaches, so no bay is ever shown its neighbour's pile.
     becomes like bay 11.
 13. **Ground that is built over.** Every tile beside the belt is taken, so the overflow has
     to reach past the chests.
-14. **A belt into water, and one a tile short of it.** The upper belt's next tile is water,
-    so what comes off it goes in and is gone -- the one place this mod destroys an item on
-    purpose. The lower one has a single tile of land past its end, so its overflow is aimed
-    at dry ground and lands there as it would anywhere. Nothing on the ground beside the
-    upper one, a heap beside the lower.
+14. **Three belts: deepwater, land, shallow.** Three belts stopping at the same place,
+    with something different past the end of each. The top one's next tile is deepwater, so
+    what comes off it goes in and is gone -- the one place this mod destroys an item on
+    purpose. The middle one has a single tile of land past its end, so its overflow is aimed
+    at dry ground and lands there as it would anywhere. The bottom one runs into shallow
+    water, which wears the same water collision layer as the lake and behaves in the
+    opposite way: it holds a dropped item, so the heap builds out across it. What tells the
+    two kinds of water apart is the item layer, which deepwater wears and shallow water does
+    not -- base leaves it off with the comment "allow egg items in water". Nothing on the
+    ground beside the top belt, a heap beside each of the other two.
 15. **Two dead ends facing each other.** Neither may be handed the item the other has just
     shed. This is the fault that hid twice, and it hid from every test that looked at where
     items ended up rather than counting them.
@@ -167,15 +172,15 @@ rough guide rather than a test -- what matters is the shape, not the number.
 10. Overflow onto open ground              ground  182 in  2, belts   32
 11. A belt running past, touching          ground   84 in  2, belts   72
 12. A belt running past, a tile off        ground  149 in  2, belts   71
-14. A belt into water, and one a tile short ground  212 in  4, belts   16
+14. Three belts: deepwater, land, shallow  ground  424 in  8, belts   24
 15. Two dead ends facing each other        ground  364 in  4, belts   64
 16. A belt that leads back                 ground  154 in  3, belts   60
 17. A dead end an inserter unloads         ground   37 in  2, belts    0
 18. A dead end nothing unloads             ground   48 in  2, belts    0
 ```
 
-Bay 14 holds eight items on each of its two belts and 212 on the ground, every one of them
-beside the lower belt: the upper one's overflow went in the lake. Bay 17 sheds less than bay
+Bay 14 holds eight items on each of its three belts, and what is on the ground is beside the
+middle and bottom ones only: the top one's overflow went in the lake. Bay 17 sheds less than bay
 18 because its inserter is taking a share into the chest.
 
 The loop sheds nothing and still holds the sixteen items it was seeded with. Bay 10 holds 32

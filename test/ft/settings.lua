@@ -209,12 +209,30 @@ describe("the stacks setting", function()
     -- reading, so a belt touching that heap should get it. Without that a dead end
     -- gathering into piles reached a passing belt only on the reading that starts a fresh
     -- heap, which is once every fifty to two hundred items.
+    --
+    -- Touching, where the one above has a clear tile between the two, and the difference is
+    -- the point rather than an oversight. A belt a tile off is reached by the ground filling
+    -- up until something lands against it, and a heap covers a hundredth of the ground the
+    -- same items would have covered lying loose: 4,800 items make some 48 piles over about
+    -- five tiles where the same items lying loose cover five hundred. So a heap does cross a
+    -- gap eventually, but not within any span a test should sit through, and a reading that
+    -- pretended otherwise would be a reading of nothing.
+    --
+    -- What this holds the mod to is the part that does not depend on how much has piled up:
+    -- a heap being topped up is still offered to a belt it is against, every reading, and
+    -- not only on the reading that starts a fresh one.
+    --
+    -- North of the line rather than south, because only line 1 is fed and line 1 of an east
+    -- facing belt is its north lane. The piles come off at y -0.23 and -0.58, so a belt laid
+    -- south of the line is two tile rows from them and is never touched however long this
+    -- runs. That cost a probe to find: the same test with the belt on the wrong side fails
+    -- exactly as it would if the mod had stopped offering heaps to belts at all.
     set("belt_overflow_spill_stacks", true)
     world.stacking(3)
     local line = {}
     for n = 0, 5 do line[#line + 1] = world.place("express-transport-belt", n, 0, E) end
     local passing = {}
-    for n = 0, 19 do passing[#passing + 1] = world.place("transport-belt", n, 2, E) end
+    for n = 0, 19 do passing[#passing + 1] = world.place("transport-belt", n, -1, E) end
     world.refresh()
     local fed = 0
     for n = 1, 1200 do

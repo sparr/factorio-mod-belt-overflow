@@ -630,15 +630,6 @@ local HANDED_WINDOW = 600
 local owed = {}
 local owed_n = 0
 
---- How many separately dropped items of overflow a tile of ground holds. Measured in
---- test/probe/spill.sh: they land on a grid of about a third of a tile, so three to a side.
-local PER_TILE = 9
-
---- The furthest an overflow is ever offered from where it landed, however much has been put
---- down. Three tiles is about what spilling itself used to reach for a belt before this mod
---- did its own choosing, and it keeps the worst case at seven rings of index lookups.
-local SPREAD_CAP = 3
-
 --- How far into a tile an item has to sit before it counts as up against the edge of the
 --- world or the edge of a lake, and slides in.
 ---
@@ -829,12 +820,9 @@ end
 ---Never the belt the item came off, nor anything that leads back to it within a few belts:
 ---that belt is the jam, and putting the item back is what this whole arrangement exists to
 ---stop. line_equals cannot answer that question -- see leads_back_to, which can.
----Further out than that once enough has been put down here that the ground in between
----would have been covered by it. What comes off a belt lands in one heap or as loose items
----depending on a setting, and that setting is meant to decide how tidy the ground looks and
----nothing else -- so a belt a tile away has to be reachable either way, or gathering would
----quietly stop a dead end polluting the bus beside it. `spread` is how far the overflow has
----got, or would have got if it were lying about instead of stacked up.
+---Never further than that. A belt takes what is actually lying against it, and a heap
+---reaches a belt further off the same way a loose pile does: by growing until something
+---lands against that belt. Nothing is offered across a gap it has not yet covered.
 ---@param owing table
 ---@param at MapPosition where the thing being offered is lying
 ---@param surface_index uint
@@ -877,6 +865,7 @@ end
 ---engine itself consults, and measured on all 28 water tiles in 2.1.17 it answers exactly
 ---when a spill lands and when it does not -- see test/probe/water-transcript-2.1.17.txt.
 ---Every tile wearing it also wears the water layer, so this only ever narrows the rule.
+
 ---
 ---A hole is asked about first, because a hole wears the item layer as well as its own.
 ---@param surface LuaSurface
@@ -894,23 +883,8 @@ local function hazard_beside(surface, at)
 end
 
 local function belt_beside(owing, at, surface_index)
-  local tries, tx, ty = touching_tiles(at)
-  -- Rounded rather than truncated: a disc of 1.9 tiles reaches well into the tile two away,
-  -- and it is the reaching that is being asked about.
-  local reach = math.floor((owing.spread or 0) + 0.5)
-  if #tries == 0 and reach < 1 then return nil, 0 end
-  -- Outward a ring at a time, so a belt close by is found before one further off. A tile
-  -- already tried above is tried again rather than remembered, which costs one lookup and
-  -- saves keeping a set.
-  for ring = 1, reach do
-    for dx = -ring, ring do
-      for dy = -ring, ring do
-        if math.max(dx < 0 and -dx or dx, dy < 0 and -dy or dy) == ring then
-          tries[#tries + 1] = { tx + dx, ty + dy }
-        end
-      end
-    end
-  end
+  local tries = touching_tiles(at)
+  if #tries == 0 then return nil, 0 end
   for _, tile in ipairs(tries) do
     local belt = belt_at(surface_index, tile[1], tile[2])
     if belt and not poor_destination(belt, owing.belt, owing.tick) then
@@ -1444,7 +1418,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
             local limit
             --- how far this belt's overflow has got, or would have got if it were lying
             --- about rather than gathered into heaps
-            local spread
 
             -- Aimed over the side of a space platform? Then it goes over the side.
             -- Spilling would not: it looks outward for somewhere it can put the
@@ -1518,11 +1491,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                 -- reached a belt only on the reading that started a new heap, which is
                 -- once every full stack.
                 landed, limit = { pile }, itemstack.count
-                -- How far this would have spread if it were lying about rather than
-                -- stacked up. A heap is one thing on one spot however much is in it, so the
-                -- ground it stands for has to be worked out rather than looked at: nine
-                -- items to a tile, spread over a disc.
-                spread = math.sqrt(heap.count / (PER_TILE * math.pi))
                 placed = true
               end
             end
@@ -1550,16 +1518,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
                 -- ground rather than one, and every one of them is beside whatever the
                 -- first one is beside.
                 landed = made
-                -- Only a heap stands for ground it is not covering. Items lying about
-                -- cover the ground they are on and no more, and they reach a belt further
-                -- off by the pile growing until something lands against it, which is what
-                -- ought to happen and what a test holds the mod to.
-                if spill_stacks then
-                  local heap = made[1].stack
-                  if heap.valid_for_read then
-                    spread = math.sqrt(heap.count / (PER_TILE * math.pi))
-                  end
-                end
                 placed = true
               end
             end
@@ -1588,7 +1546,6 @@ local function check_terminal_belt(unit_number, terminal_belt, tick)
               line = tl, index = index, stack = itemstack, count = taken,
               belt = entity, record = terminal_belt, lane = line,
               landed = landed, limit = limit, aimed = spill_pos, ahead = ahead, tick = tick,
-              spread = spread and math.min(spread, SPREAD_CAP) or nil,
               settled = placed,
               -- what the front of this lane looked like before any of this, so that a
               -- reading which turns out to have shed nothing can put its bookkeeping back

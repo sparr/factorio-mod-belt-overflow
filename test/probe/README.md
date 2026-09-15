@@ -99,50 +99,62 @@ packs instead, though a scripted `insert_at_back` still lands on it. The transcr
 2.1.17 is kept here as `stopped-transcript-2.1.17.txt`, and the findings are folded into
 the notice-delay entry of `doc/correctness-gaps.md`.
 
-## A spill that never returns
+## Where a spill goes, and what the belt beside it will take
 
 ```
-test/probe/freeze.sh
+test/probe/spill.sh
 ```
 
-`bo-freeze` is the repro for an engine bug rather than a question about one.
-`spill_item_stack` with no `max_radius` does not return when nothing in the surface's
-generated chunks will take the item: not slowly, not with an error, but never. It runs the
-console commands in `bo-freeze/commands.lua` verbatim, one per tick, writing a line on both
-sides of each, so that "the last one never comes back" is a missing line in a transcript. The game is killed after forty-five seconds and that is the expected result; a
-run where every command returns means the engine has been fixed, and the script says so.
+`bo-spill` asks what `spill_item_stack` does with the one-item gap this mod opens on a belt
+when it takes an item off before looking for somewhere to put it. Ten rows, from a full lane
+with a gap in it to a full lane on an island with nowhere else at all.
 
-Two scenarios, both of which hang: `vanilla` drowns every generated chunk of a surface of its
-own and wants no expansion, and `platform` takes the floor off a space platform, which is how
-this was found.
+What it found, in the order it matters:
 
-It is not about platforms, which was the first guess. Drowning every generated chunk of an
-ordinary Nauvis save hangs identically; `deepwater` and `empty-space` send the search to the
-same spot; and no chunks are generated to look further, the count being the same on both
-sides of every call that returns. What is left is "no valid position in the generated
-chunks", and a platform is only the easiest way to arrange it.
+- **A belt near the aimed spot beats ground further away, and capacity does not stop it.**
+  With the ground beside a belt covered, a spill goes onto the belt even though the lane is
+  already full: it squashes an item in at a spacing of 0.078 where the lane's own is 0.25.
+- **The squashing has a floor of exactly one item per lane.** A lane of four takes a fifth
+  and then refuses. Once both lanes of a belt hold five, every further spill reaches real
+  ground about three tiles out. So a belt absorbs its own overflow up to a bound and no
+  further -- but a mod that takes an item off after every spill reopens that slot every
+  time, so the bound never arrests anything.
+- **The outward search is not what gives up.** The same covered ground with `allow_belts`
+  off finds ground 2.5 to 2.9 tiles out on the first try. The belt wins in the other rows
+  because it is nearer, not because the search stops.
+- **Aiming past the pile stops the belt competing.** The same fixture with the spill aimed
+  2.5 tiles further out lands on the ground every time and never touches the belt.
+- **With open ground beside the belt, the gap is not taken at all.** Ground half a tile away
+  beats a belt slot half a tile away, so this only goes wrong once the near ground is full,
+  which is what the failure reports said.
+- **A spill never joins a stack already on a belt.** A stack of two aimed at directly stayed
+  a stack of two and the item went to the ground beside it.
+- **`tl[n]` goes stale the moment the line changes.** After an insert ahead of it, the stack
+  that was read from `tl[2]` reads `valid_for_read == false` -- neither the stack it named
+  nor whatever now sits at that index. `remove_item` takes from the front and will span two
+  stacks to make up a count exactly.
 
-Six variants of the same call on the same floorless platform, each in its own session,
-killed after 45 seconds if it had not returned:
+- **`can_insert_at` is exact, and `insert_at` agrees with it.** On a full lane every
+  position answers false and `insert_at` refuses. Clear one slot and only that position
+  answers true, and `insert_at` there succeeds and lands exactly on it. On a lane squashed
+  past its capacity every position answers false again. So "a belt with room" is a question
+  that can be asked and acted on, which spilling gives no way to do.
+- **A ground-only spill always lands.** With the ground near a belt covered, six spills with
+  `allow_belts` off all reached ground about 3.5 tiles out and not one came back empty. So
+  an empty answer from a ground-only spill means "nowhere at all" and nothing need be
+  guessed. (The fixture's cover loop stops at 400 items, so the disc is covered rather than
+  saturated; what the row shows is that the search goes past the cover, not where it ends.)
+- **A linear position can be found by sampling, within `line_length`.** A curved belt's two
+  lanes are 0.414 and 1.152 long, and `get_line_item_position` clamps anything past the end
+  to the end -- three different positions on the short lane all returned the same spot. The
+  mapping is monotone along each lane, so sampling or a binary search inverts it, as long as
+  the samples are bounded by `line_length` rather than assumed to run to 1.
 
-| `max_radius` | `allow_belts` | `use_start_position_on_failure` | result |
-|---|---|---|---|
-| 8 | default | default | returned, made 1 |
-| 8 | `false` | default | returned, made 1 |
-| none | default | default | **never returned** |
-| none | `false` | default | **never returned** |
-| none | `false` | `false` | **never returned** |
-| none | `true` | `false` | **never returned** |
+- **A ground-only spill with nowhere at all says so, if it is asked to.** On an island with
+  the reach turned down, `use_start_position_on_failure = false` returns empty and creates
+  nothing, leaving the belt exactly as it was. Left at its default of `true` the same call
+  puts an item down at the aimed spot regardless -- on deepwater, in that fixture -- so it
+  never comes back empty and never loses anything either. Either answer is usable; they
+  differ in whether "nowhere" is reported or papered over.
 
-So `max_radius` is the whole of what decides it. Neither `allow_belts` nor
-`use_start_position_on_failure` makes any difference, and the latter at its default of
-`true` does not save the call: whatever the fallback does, the search in front of it never
-finishes. What that default does do is put the item down at the aimed spot regardless of
-what is there -- on deepwater, in the island fixture of `spill.sh` -- which is why this mod
-passes `false` and reads an empty answer as "nowhere at all".
-
-This mod meets the hang by passing a ceiling of 32 tiles whenever the player has not set a
-reach. If a later version of the game makes every command return, that ceiling can go back
-to being the player's setting alone and `SPILL_CEILING` can be deleted.
-
-Reported to the developers on 2026-09-14.
+The transcript from 2.1.17 is kept here as `spill-transcript-2.1.17.txt`.

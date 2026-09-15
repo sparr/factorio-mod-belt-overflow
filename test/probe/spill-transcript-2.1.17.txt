@@ -1,0 +1,156 @@
+bo-spill on 2.1.17
+built the dead ends, row C on an island and row M curved
+full? A lane1=4 lane2=4 can_insert_at_back=false
+full? B lane1=4 lane2=4 can_insert_at_back=false
+full? C lane1=4 lane2=4 can_insert_at_back=false
+full? E lane1=4 lane2=4 can_insert_at_back=false
+full? F lane1=4 lane2=4 can_insert_at_back=false
+full? G lane1=4 lane2=4 can_insert_at_back=false
+full? H lane1=4 lane2=4 can_insert_at_back=false
+full? I lane1=4 lane2=4 can_insert_at_back=false
+full? J lane1=4 lane2=4 can_insert_at_back=false
+full? K lane1=4 lane2=4 can_insert_at_back=false
+full? M lane1=2 lane2=5 can_insert_at_back=false
+full? N lane1=4 lane2=4 can_insert_at_back=false
+
+A. a full lane with one slot cleared, open ground all round
+   before the gap:  lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #1 | iron-plate x1 @0.250 #25 | iron-plate x1 @0.500 #49 | iron-plate x1 @0.750 #72
+   clearing slot 2: iron-plate x1
+   with the gap:    lane1=3 lane2=4
+   lane 1:          iron-plate x1 @0.000 #1 | iron-plate x1 @0.500 #49 | iron-plate x1 @0.750 #72
+   spilled:         made 1: iron-plate x1 at 101.55,100.27
+   after the spill: lane1=3 lane2=4
+   lane 1:          iron-plate x1 @0.000 #1 | iron-plate x1 @0.500 #49 | iron-plate x1 @0.750 #72
+
+B. a full lane with no gap in it, open ground all round
+   before:          lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #3 | iron-plate x1 @0.250 #27 | iron-plate x1 @0.500 #51 | iron-plate x1 @0.750 #74
+   can_insert_at_back=false can_insert_at(0)=false
+   spilled:         made 1: iron-plate x1 at 101.55,108.27
+   after the spill: lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #3 | iron-plate x1 @0.250 #27 | iron-plate x1 @0.500 #51 | iron-plate x1 @0.750 #74
+
+C. a full lane on an island, reach 1.5, so there is nowhere else at all
+   before:          lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #5 | iron-plate x1 @0.250 #29 | iron-plate x1 @0.500 #53 | iron-plate x1 @0.750 #76
+   spilled:         made nothing
+   after the spill: lane1=4 lane2=5
+   lane 1:          iron-plate x1 @0.000 #5 | iron-plate x1 @0.250 #29 | iron-plate x1 @0.500 #53 | iron-plate x1 @0.750 #76
+   again, use_start_position_on_failure=false: made nothing
+   after that:      lane1=5 lane2=5
+   lane 1:          iron-plate x1 @0.000 #5 | iron-plate x1 @0.250 #29 | iron-plate x1 @0.500 #53 | iron-plate x1 @0.750 #76 | iron-plate x1 @0.828 #97
+
+D. a lane holding one stack of two, with room to spare
+   before:          iron-plate x2 @0.969 #98
+   the stack sits at 100.03,124.27; spilling one item there
+   spilled:         made 1: iron-plate x1 at 99.69,123.92
+   after:           iron-plate x2 @0.969 #98
+   (a count of 3 at the same id means a spill joins a belt stack and keeps its id)
+
+E. what tl[n] names, and what remove_item takes
+   line_length=1 total_segment_length=1
+   a full lane sits at [0.000 0.250 0.500 0.750]
+   set up:          copper-plate x1 @0.469 #99 | steel-plate x1 @0.719 #100
+   held = tl[2], which reads steel-plate
+   inserted an iron plate ahead of both (true): iron-plate x1 @0.000 #101 | copper-plate x1 @0.469 #99 | steel-plate x1 @0.719 #100
+   held now reads not valid_for_read -- copper-plate means tl[n] is live by index, steel-plate means it was bound to the stack
+   tl[2] now reads copper-plate, tl[3] reads steel-plate
+   stacks of two:   iron-plate x2 @0.219 #102 | iron-plate x2 @0.469 #103 | iron-plate x2 @0.719 #104
+   remove_item asked for 3, took 3
+   left:            iron-plate x1 @0.469 #103 | iron-plate x2 @0.719 #104
+
+F. a full lane with the ground within 2 tiles covered, and one slot cleared
+   covered the ground with 112 items; another ground-only spill now makes 0
+   before:          lane1=4 lane2=4
+   with the gap:    lane1=3 lane2=4
+   lane 1:          iron-plate x1 @0.000 #9 | iron-plate x1 @0.500 #57 | iron-plate x1 @0.750 #80
+   spilled:         made nothing
+   after the spill: lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #9 | iron-plate x1 @0.141 #105 | iron-plate x1 @0.500 #57 | iron-plate x1 @0.750 #80
+
+G. a full lane with the ground within 2 tiles covered, and no gap at all
+   covered the ground with 112 items; another ground-only spill now makes 0
+   before:          lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #11 | iron-plate x1 @0.250 #35 | iron-plate x1 @0.500 #59 | iron-plate x1 @0.750 #82
+   spilled:         made nothing
+   after the spill: lane1=4 lane2=5
+   lane 1:          iron-plate x1 @0.000 #11 | iron-plate x1 @0.250 #35 | iron-plate x1 @0.500 #59 | iron-plate x1 @0.750 #82
+
+H. a full belt with the ground covered: where do twenty spills in a row go?
+   covered the ground with 112 items
+   before:          lane1=4 lane2=4
+    1: made nothing                       lane1=4 lane2=5
+    2: made nothing                       lane1=5 lane2=5
+    3: made 1: iron-plate x1 at 99.48,154.20 lane1=5 lane2=5
+    4: made 1: iron-plate x1 at 99.83,154.20 lane1=5 lane2=5
+    5: made 1: iron-plate x1 at 100.17,154.20 lane1=5 lane2=5
+    6: made 1: iron-plate x1 at 100.52,154.20 lane1=5 lane2=5
+    7: made 1: iron-plate x1 at 100.86,154.20 lane1=5 lane2=5
+    8: made 1: iron-plate x1 at 101.20,154.20 lane1=5 lane2=5
+    9: made 1: iron-plate x1 at 101.55,154.20 lane1=5 lane2=5
+   10: made 1: iron-plate x1 at 101.89,154.20 lane1=5 lane2=5
+   11: made 1: iron-plate x1 at 102.23,154.20 lane1=5 lane2=5
+   12: made 1: iron-plate x1 at 102.58,154.20 lane1=5 lane2=5
+   13: made 1: iron-plate x1 at 102.92,154.20 lane1=5 lane2=5
+   14: made 1: iron-plate x1 at 103.27,154.20 lane1=5 lane2=5
+   15: made 1: iron-plate x1 at 103.61,154.20 lane1=5 lane2=5
+   16: made 1: iron-plate x1 at 103.61,154.55 lane1=5 lane2=5
+   17: made 1: iron-plate x1 at 103.61,154.89 lane1=5 lane2=5
+   18: made 1: iron-plate x1 at 103.61,155.23 lane1=5 lane2=5
+   19: made 1: iron-plate x1 at 103.61,155.58 lane1=5 lane2=5
+   20: made 1: iron-plate x1 at 103.61,155.92 lane1=5 lane2=5
+   lane 1:          iron-plate x1 @0.000 #13 | iron-plate x1 @0.250 #37 | iron-plate x1 @0.500 #61 | iron-plate x1 @0.750 #84 | iron-plate x1 @0.828 #108
+   lane 2:          iron-plate x1 @0.000 #14 | iron-plate x1 @0.250 #38 | iron-plate x1 @0.500 #62 | iron-plate x1 @0.750 #85 | iron-plate x1 @0.828 #107
+
+I. the same covered ground, with allow_belts off and no reach limit
+   covered the ground with 112 items
+   before:          lane1=4 lane2=4
+    1: made 1: iron-plate x1 at 99.48,162.20 lane1=4 lane2=4  2.92 tiles out
+    2: made 1: iron-plate x1 at 99.83,162.20 lane1=4 lane2=4  2.69 tiles out
+    3: made 1: iron-plate x1 at 100.17,162.20 lane1=4 lane2=4  2.48 tiles out
+
+J. a full belt with the ground covered, spilling aimed 2.5 tiles further out
+   covered the ground with 112 items
+   before:          lane1=4 lane2=4
+    1: made 1: iron-plate x1 at 104.05,172.27 lane1=4 lane2=4
+    2: made 1: iron-plate x1 at 103.70,171.92 lane1=4 lane2=4
+    3: made 1: iron-plate x1 at 104.05,171.92 lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #17 | iron-plate x1 @0.250 #41 | iron-plate x1 @0.500 #65 | iron-plate x1 @0.750 #88
+   lane 2:          iron-plate x1 @0.000 #18 | iron-plate x1 @0.250 #42 | iron-plate x1 @0.500 #66 | iron-plate x1 @0.750 #89
+
+K. what can_insert_at says, and whether insert_at agrees with it
+   full lane:       iron-plate x1 @0.000 #19 | iron-plate x1 @0.250 #43 | iron-plate x1 @0.500 #67 | iron-plate x1 @0.750 #90
+   can_insert_at:   0.00=false 0.25=false 0.50=false 0.75=false 1.00=false
+   insert_at(0.25) on the full lane: false
+   one slot cleared:iron-plate x1 @0.000 #19 | iron-plate x1 @0.500 #67 | iron-plate x1 @0.750 #90
+   can_insert_at:   0.00=false 0.25=true 0.50=false 0.75=false 1.00=false
+   insert_at(0.25) into the gap: true
+   after:           iron-plate x1 @0.000 #19 | copper-plate x1 @0.250 #109 | iron-plate x1 @0.500 #67 | iron-plate x1 @0.750 #90
+   force_insert_at a sixth: iron-plate x1 @0.000 #19 | copper-plate x1 @0.250 #109 | iron-plate x1 @0.500 #67 | iron-plate x1 @0.750 #90 | steel-plate x1 @0.848 #110
+   can_insert_at:   0.00=false 0.25=false 0.50=false 0.75=false 1.00=false
+   insert_at(0.25) on the squashed lane: false
+
+L. how far a ground-only spill will go when the ground near it is covered
+   covered the ground within 5 tiles with 400 items
+    1: made 1: iron-plate x1 at 102.23,191.70 3.50 tiles out
+    2: made 1: iron-plate x1 at 101.89,191.70 3.45 tiles out
+    3: made 1: iron-plate x1 at 101.55,191.70 3.44 tiles out
+    4: made 1: iron-plate x1 at 101.20,191.70 3.45 tiles out
+    5: made 1: iron-plate x1 at 100.86,191.70 3.51 tiles out
+    6: made 1: iron-plate x1 at 100.52,191.70 3.59 tiles out
+   empty answers: 0 of 6
+
+M. mapping a linear position to the map, on a belt the engine has curved
+   belt_shape=left
+   lane 1 length=0.4140625: 0.00->101.00,196.26  0.25->100.79,196.15  0.50->100.74,196.00  0.75->100.74,196.00  1.00->100.74,196.00
+   lane 2 length=1.15234375: 0.00->101.00,196.73  0.25->100.76,196.69  0.50->100.54,196.57  0.75->100.38,196.38  1.00->100.28,196.15
+
+N. a ground-only spill with nowhere at all: does it admit it?
+   before:          lane1=4 lane2=4
+   use_start_position_on_failure=true  made 1: iron-plate x1 at 101.55,204.27 lane1=4 lane2=4
+   use_start_position_on_failure=false made nothing                       lane1=4 lane2=4
+   lane 1:          iron-plate x1 @0.000 #23 | iron-plate x1 @0.250 #47 | iron-plate x1 @0.500 #70 | iron-plate x1 @0.750 #93
+   lane 2:          iron-plate x1 @0.000 #24 | iron-plate x1 @0.250 #48 | iron-plate x1 @0.500 #71 | iron-plate x1 @0.750 #94
+   loose on the island: 1
+DONE

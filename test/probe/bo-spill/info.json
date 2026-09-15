@@ -1,0 +1,8 @@
+{
+  "name": "bo-spill",
+  "version": "0.0.1",
+  "title": "where a spill goes when the belt has a gap in it",
+  "author": "Sparr",
+  "factorio_version": "2.1",
+  "dependencies": ["base"]
+}

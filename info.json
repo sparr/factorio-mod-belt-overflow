@@ -10,6 +10,8 @@
   "package": {
     "ignore": [
       "test/**",
+      ".luacheckrc",
+      "doc/**",
       "node_modules/**",
       "package.json",
       "package-lock.json",

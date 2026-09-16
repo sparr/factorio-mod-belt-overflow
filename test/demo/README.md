@@ -152,9 +152,11 @@ list once it has drifted far enough.
 
 A setting is one number for the whole map, so these cannot be laid side by side.
 
-- **Whether overflow gathers into heaps or lies about**, `belt_overflow_spill_stacks`. Both
-  should shed at the same rate and reach a belt running past equally; what differs is how
-  many things end up lying on the ground.
+- **Whether overflow gathers into heaps or lies about**, `belt_overflow_spill_stacks`, which
+  ships off. Both shed at the same rate and both reach a belt they are touching; what differs
+  is how many things end up lying on the ground, and how long a belt with a clear tile in
+  between waits for the pile to reach it. Bay 12 is where that shows: loose items cross the
+  gap within the 900 ticks the smoke run watches, heaps do not.
 - **How far an overflowing item may be carried**, `belt_overflow_spill_reach`. Bay 13, whose
   ground is built over, is the one to watch: at 0 the mod carries an overflow up to
   thirty-two tiles to find somewhere past the chests, and at 2 it has nowhere to go and the
@@ -164,28 +166,42 @@ Change one in the mod settings and then `/bo-demo` to build it all again.
 
 ## What the figures should look like
 
-`test/demo/smoke.sh` after 900 ticks, on 2.1.17 with the settings left alone. These are a
-rough guide rather than a test -- what matters is the shape, not the number.
+`test/demo/smoke.sh` after 900 ticks, on 2.1.17 with the settings left alone, which now means
+overflow lying about an item at a time rather than gathered into heaps. These are a rough guide
+rather than a test -- what matters is the shape, not the number.
+
+The `in` column counts things on the ground rather than items, so with gathering off it equals
+the item count. Turn gathering on and the same overflow becomes a handful of heaps; the script
+deletes `mod-settings.dat` before each run so what it reports is what the mod ships with, which
+it did not always do -- a stale copy had it reporting heaps for a whole session after the
+shipped default stopped making them.
 
 ```
+ 8. A belt a circuit has stopped           ground   11 in 11, belts   52
  9. A belt loop                            ground    0 in  0, belts   16
-10. Overflow onto open ground              ground  182 in  2, belts   32
-11. A belt running past, touching          ground   84 in  2, belts   72
-12. A belt running past, a tile off        ground  149 in  2, belts   71
-14. Three belts: deepwater, land, shallow  ground  424 in  8, belts   24
-15. Two dead ends facing each other        ground  364 in  4, belts   64
-16. A belt that leads back                 ground  154 in  3, belts   60
-17. A dead end an inserter unloads         ground   37 in  2, belts    0
-18. A dead end nothing unloads             ground   48 in  2, belts    0
+10. Overflow onto open ground              ground  182 in 182, belts   32
+11. A belt running past, touching          ground   32 in 32, belts   89
+12. A belt running past, a tile off        ground   99 in 99, belts   73
+14. Three belts: deepwater, land, shallow  ground  151 in 151, belts   24
+15. Two dead ends facing each other        ground  364 in 364, belts   64
+16. A belt that leads back                 ground  137 in 137, belts   77
+17. A dead end an inserter unloads         ground   38 in 38, belts    0
+18. A dead end nothing unloads             ground   48 in 48, belts    0
 ```
+
+Bays 11 and 12 are the pair worth reading. Bay 10 is the same dead end with nothing beside it
+and puts 182 items on the ground; bay 11, with a belt it touches at once, puts 32 there and 89
+on belts. Bay 12 has a clear tile in between and comes out between the two, 99 on the ground
+and 73 on belts -- the pile crossing the gap and then behaving like bay 11, which is what its
+description says happens and what loose items are able to do. Gathered into heaps it does not
+get there, because a heap covers a hundredth of the ground.
 
 Bay 14 holds eight items on each of its three belts, and what is on the ground is beside the
-middle and bottom ones only: the top one's overflow went in the lake. Bay 17 sheds less than bay
-18 because its inserter is taking a share into the chest.
+middle and bottom ones only: the top one's overflow went in the lake. It sheds far more than it
+keeps, because loose items come to rest against the water on both sides of the causeway and
+slide in. Bay 17 sheds less than bay 18 because its inserter is taking a share into the chest.
 
-The loop sheds nothing and still holds the sixteen items it was seeded with. Bay 10 holds 32
-on its belts, which is its dead end full, so bays 11 and 12 are carrying 32 and 29 items of
-overflow on the belt running past -- and bay 11, being touched at once, put less than half of
-what bay 10 put on the ground there instead. Bay 16 holds more than its own run, which is the
-overflow riding round the belt that leads back to it; bay 15 holds less, because two dead
-ends beside each other are refused each other and everything goes on the ground.
+The loop sheds nothing and still holds the sixteen items it was seeded with. Bay 16 holds more
+than its own run, which is the overflow riding round the belt that leads back to it; bay 15
+holds less, because two dead ends beside each other are refused each other and everything goes
+on the ground.

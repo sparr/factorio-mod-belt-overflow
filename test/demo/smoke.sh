@@ -27,7 +27,12 @@ write-data=$data
 check-updates=false
 INI
 
-rm -rf "$data/mods/belt-overflow" "$data/mods/bo-demo"
+# Including the settings file, so a run shows what the mod ships with rather than what
+# some earlier run left behind. Factorio keeps it in the mods directory and merges it
+# forward, so a default changed in settings.lua is invisible here until it is deleted --
+# which is how a stale copy went on reporting the showroom gathering overflow into heaps
+# for a whole session after the shipped default stopped doing that.
+rm -rf "$data/mods/belt-overflow" "$data/mods/bo-demo" "$data/mods/mod-settings.dat"
 ln -sfn "$root" "$data/mods/belt-overflow"
 cp -r "$root/test/demo/bo-demo" "$data/mods/bo-demo"
 # Its presence is what turns the reporting tick handler on; an ordinary session has no

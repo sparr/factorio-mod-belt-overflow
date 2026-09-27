@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.3
+Date: 2026-09-27
   Bugfixes:
     - Fixed the background reading of the map finding nothing at all, so a belt that changed in a way the game reports no event for never started or stopped overflowing to match. A belt wired to a circuit or turned by another mod's script, a linked pair joined by one, and an inserter arriving beside a dead end are all noticed on their own again, rather than waiting for somebody to build something nearby
     - Fixed a loader being taken for a dead end with nobody waiting at the end of it, which shed what it was carrying onto the ground. Nothing is ever taken off a loader

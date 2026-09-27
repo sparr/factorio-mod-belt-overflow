@@ -511,5 +511,16 @@ describe("a loader itself", function()
       assert.is_false(watched(loader), "a loader a player built is being watched as a belt")
       assert.is_false(watched(quiet), "a loader a script built is being watched as a belt")
     end)
+    -- And again once the background reading has been round. A loader is written down like a
+    -- belt, so the reading offers it up along with the belts, and judging one would call it a
+    -- two-lane dead end and start shedding what it carries onto the ground. Two ticks only
+    -- covers the drain; this covers the reading, which is the path that actually did it. The
+    -- arena holds a handful of belts, so 200 ticks is many cycles of it.
+    after_ticks(200, function()
+      assert.is_false(watched(loader),
+        "the background reading judged a loader a player built and is watching it as a belt")
+      assert.is_false(watched(quiet),
+        "the background reading judged a loader a script built and is watching it as a belt")
+    end)
   end)
 end)

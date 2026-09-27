@@ -237,34 +237,59 @@ describe("a circuit condition", function()
 end)
 
 describe("a belt wired up with nothing raised at all", function()
+  --- How long to leave the fixture standing before touching the wire.
+  ---
+  --- The whole point of the test, and it was missing. Everything a test body does happens in
+  --- one tick, and every belt built in it is written down by the trigger and judged by the
+  --- drain at the top of the next one -- neighbourhood and all. So a wire connected in the
+  --- body is a wire that is already on when the drain comes round, and the drain finds it.
+  --- That is what this test used to measure: it passed for years of commits while the
+  --- background reading was fetching nothing at all and could not have found anything.
+  ---
+  --- Waiting first is what separates the two. By the time the wire goes on, every build has
+  --- drained, every belt has been judged, and nothing in the game will mention the wire, so
+  --- the only thing left that can notice is the reading.
+  local SETTLED = 120
+
   it("is found when the mod next reads the map", function()
     -- Connecting a wire raises no event, and neither does setting a condition. The window
     -- closing and a setting being pasted are heard, but a script that does it directly is
     -- not, and there is nothing in the game that could be listened for instead. What finds
-    -- it is the mod walking the map in the background, which it undertakes to get all the
-    -- way round within a minute.
+    -- it is the mod reading the belts it has written down in the background, which it
+    -- undertakes to get all the way round in under twenty seconds on a real save.
     local belts = {}
     for n = 0, 6 do belts[#belts + 1] = world.place("transport-belt", n, 0, E) end
+    -- Built now rather than beside the wire, so that nothing whatever is created in the tick
+    -- the condition is set: a combinator raises no trigger this mod hears, but a test that
+    -- rests on that is a test resting on something it does not assert.
+    local source = world.place("constant-combinator", 0, 2, E)
     world.refresh()
     local feeding = belts[4]
-    assert.is_nil(storage.terminal_belts[feeding.unit_number],
-      "a belt in the middle of a working line was already being watched")
-
     local last = belts[5]
-    local behaviour = last.get_or_create_control_behavior()
-    --[[@cast behaviour LuaTransportBeltControlBehavior]]
-    behaviour.circuit_enable_disable = true
-    behaviour.circuit_condition = { comparator = "=",
-      first_signal = { type = "virtual", name = "signal-A" }, constant = 1 }
-    local source = world.place("constant-combinator", 0, 2, E)
-    last.get_wire_connector(defines.wire_connector_id.circuit_red, true)
-      .connect_to(source.get_wire_connector(defines.wire_connector_id.circuit_red, true))
-    -- and nothing is said about any of that
-    assert.is_nil(storage.terminal_belts[feeding.unit_number],
-      "the mod somehow heard a wire being connected")
 
-    world.feed(belts)
-    after_ticks(world.FEED + world.SETTLE + world.RESCAN, function()
+    after_ticks(SETTLED, function()
+      assert.is_nil(storage.terminal_belts[feeding.unit_number],
+        "a belt in the middle of a working line was already being watched")
+
+      local behaviour = last.get_or_create_control_behavior()
+      --[[@cast behaviour LuaTransportBeltControlBehavior]]
+      behaviour.circuit_enable_disable = true
+      behaviour.circuit_condition = { comparator = "=",
+        first_signal = { type = "virtual", name = "signal-A" }, constant = 1 }
+      last.get_wire_connector(defines.wire_connector_id.circuit_red, true)
+        .connect_to(source.get_wire_connector(defines.wire_connector_id.circuit_red, true))
+      -- and nothing is said about any of that
+      assert.is_nil(storage.terminal_belts[feeding.unit_number],
+        "the mod somehow heard a wire being connected")
+    end)
+
+    -- Fed from after the wire goes on, so that the line is pressing on the switched off belt
+    -- when the reading comes round and there is something to shed once it does.
+    for n = SETTLED + 1, SETTLED + world.FEED, 4 do
+      after_ticks(n, function() world.fill(belts) end)
+    end
+
+    after_ticks(SETTLED + world.FEED + world.SETTLE + world.RESCAN, function()
       assert.are.equal(defines.entity_status.disabled_by_control_behavior, last.status,
         "the belt was not actually switched off, so the rest proves nothing")
       assert.is_not_nil(storage.terminal_belts[feeding.unit_number],

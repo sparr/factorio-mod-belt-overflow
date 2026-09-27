@@ -1714,6 +1714,20 @@ local function check_and_update_entity(args)
   local entity = args.entity
   local entity_to_ignore = args.entity_to_ignore
   if entity then
+    -- Belts only, whatever was handed over.
+    --
+    -- A loader is written down like a belt -- one appearing in front of a belt makes a dead
+    -- end of it, and its going away has to be heard -- and the background reading walks
+    -- everything written down, so loaders arrive here as well. Judging one calls it a
+    -- two-lane dead end with nothing ahead of it, because a loader's outputs are empty the
+    -- moment it hands over to a chest rather than a belt, and the next reading sheds what it
+    -- is carrying onto the ground. test/ft/loaders.lua has said all along that this must not
+    -- happen; what kept it from happening was the reading fetching nothing, which is a
+    -- second bug and not a guard.
+    --
+    -- Here rather than at the reading because this is the one place that serves every
+    -- caller. The rest filter already, by event or by find_entities_filtered.
+    if not BELT_TYPES[entity.type] then return end
     -- Every belt the mod ever looks at, which is how the ones that were already standing
     -- when it arrived get remembered: refreshData walks all of them, and so in time does the
     -- background reading.
@@ -2123,18 +2137,54 @@ local function created_effect_intact()
   return missing
 end
 
----Say so in the log if it is not, and carry on regardless. The background reading is still
----there and still finds these belts, so this is worth a complaint and not worth refusing to
----run over.
+---Can the engine still hand a belt back when all the mod has is its number?
+---
+---The background reading asks game.get_entity_by_unit_number for every belt it has written
+---down, and that call answers nil for every belt whose prototype does not carry
+---"get-by-unit-number". data-final-fixes adds the flag; a mod that assigns over `flags`
+---rather than appending to it takes it away again, and the failure is as silent as the
+---created_effect one -- the reading goes on walking its list and fetching nothing, and the
+---changes only it can see stop being noticed at all.
+---@return string[]
+local function fetchable_intact()
+  local missing = {}
+  for name, proto in pairs(prototypes.entity) do
+    if (BELT_TYPES[proto.type] or LOADER_TYPES[proto.type])
+        and not (proto.flags or {})["get-by-unit-number"] then
+      missing[#missing + 1] = name
+    end
+  end
+  return missing
+end
+
+---As many of them as are worth naming in one line of log.
+---@param names string[]
+---@return string
+local function first_few(names)
+  return table.concat(names, ", ", 1, math.min(#names, 8)) .. (#names > 8 and ", ..." or "")
+end
+
+---Say so in the log if either is not, and carry on regardless. Both are delays rather than
+---wrong answers -- the first waits on somebody building nearby, the second on the same --
+---so they are worth a complaint and not worth refusing to run over.
 local function complain_if_deaf()
   local missing = created_effect_intact()
-  if #missing == 0 then return end
-  log("belt-overflow: another mod has replaced the created_effect on "
-    .. #missing .. " belt or loader prototypes rather than adding to it ("
-    .. table.concat(missing, ", ", 1, math.min(#missing, 8))
-    .. (#missing > 8 and ", ..." or "")
-    .. "). Belts those prototypes make will not be noticed until the mod next reads that "
-    .. "part of the map.")
+  if #missing > 0 then
+    log("belt-overflow: another mod has replaced the created_effect on "
+      .. #missing .. " belt or loader prototypes rather than adding to it ("
+      .. first_few(missing)
+      .. "). Belts those prototypes make will not be noticed until the mod next reads that "
+      .. "part of the map.")
+  end
+  local unfetchable = fetchable_intact()
+  if #unfetchable > 0 then
+    log("belt-overflow: the get-by-unit-number flag is missing from "
+      .. #unfetchable .. " belt or loader prototypes ("
+      .. first_few(unfetchable)
+      .. "), so the engine will not hand those belts back by number. Reading the map again "
+      .. "in the background cannot see them, and a change nothing reports -- a wire "
+      .. "connected, a belt turned by script -- will not be noticed on them at all.")
+  end
 end
 
 local function onInit()

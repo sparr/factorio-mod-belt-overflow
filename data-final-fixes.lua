@@ -49,6 +49,43 @@ local function notice()
     }
 end
 
+--- Let the engine hand a belt back when all the mod has is its number.
+---
+--- game.get_entity_by_unit_number answers nil for every belt there is unless the prototype
+--- carries this flag. The engine says so outright -- "nil if entity with such number was not
+--- found or prototype does not have EntityPrototypeFlags::get-by-unit-number flag set" -- and
+--- no belt, splitter, underground, linked belt or loader prototype in the base game sets it.
+--- Measured on 2.1.20: a valid transport belt, splitter, loader and loader-1x1, each with a
+--- unit number, all came back nil.
+---
+--- The background reading is built on that call, so without the flag it fetched nothing, ever.
+--- The reading walked the list of belts written down, asked the engine for each, got nil, and
+--- judged none of them -- on every tick of every game since the reading stopped walking chunks.
+--- What that cost is exactly what the reading is for: a belt wired to a circuit by script, a
+--- belt turned by script, a linked pair joined, an inserter arriving beside a dead end. Every
+--- one of those was a permanent wrong answer rather than the eighteen second delay this mod
+--- documents, and the two tests that looked like they covered it did not.
+---
+--- Loaders as well as belts, because the reading walks everything the mod has written down and
+--- a loader is written down so that its going away is heard.
+for _, type_name in pairs(TYPES) do
+    for _, proto in pairs(data.raw[type_name] or {}) do
+        local flags = proto.flags
+        if flags == nil then
+            proto.flags = {"get-by-unit-number"}
+        else
+            -- Appended rather than assigned, for the same reason as the trigger below: the
+            -- flags a prototype already has are somebody else's, and control.lua says so in
+            -- the log at startup if this one has gone missing again.
+            local has = false
+            for _, flag in pairs(flags) do
+                if flag == "get-by-unit-number" then has = true break end
+            end
+            if not has then flags[#flags + 1] = "get-by-unit-number" end
+        end
+    end
+end
+
 for _, type_name in pairs(TYPES) do
     for _, proto in pairs(data.raw[type_name] or {}) do
         local existing = proto.created_effect

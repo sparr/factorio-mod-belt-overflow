@@ -99,6 +99,23 @@ describe("how the map is read again", function()
       assert.is_true(remembered,
         "a belt the mod has judged is not written down, so the cheap reading would never "
         .. "come back to it")
+      -- And that the engine will hand it back, which is the half that cannot be taken on
+      -- trust. game.get_entity_by_unit_number answers nil for every belt there is unless the
+      -- prototype carries "get-by-unit-number" -- the engine says as much: "nil if entity
+      -- with such number was not found or prototype does not have
+      -- EntityPrototypeFlags::get-by-unit-number flag set" -- and no belt prototype in the
+      -- base game sets it. data-final-fixes adds it.
+      --
+      -- Without the flag the reading walked its whole list every cycle and judged nothing,
+      -- for as long as it had been walking belts rather than chunks, and the suite stayed
+      -- green throughout. This one assertion is what that cost, so it is made here where the
+      -- mechanism is named rather than left to the end-to-end test in circuits.lua.
+      local back = game.get_entity_by_unit_number(belt.unit_number)
+      assert.is_not_nil(back,
+        "the engine would not hand a belt back by its number, so reading the map again "
+        .. "fetches nothing and every gap it exists to close is permanent")
+      assert.are.equal(belt.unit_number, back.unit_number,
+        "the engine handed back something other than the belt asked for")
     end)
   end)
 end)
